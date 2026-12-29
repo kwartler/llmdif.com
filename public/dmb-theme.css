@@ -99,7 +99,15 @@ input[type=checkbox] { accent-color: var(--lime); width: auto; }
 .dmb-access-row label { margin: 0; }
 .dmb-access-row input, .dmb-access-row select { width: auto; min-width: 260px; flex: 1 1 260px; max-width: 420px; }
 .dmb-status { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
-.dmb-saved { color: var(--lime); font-size: 14px; }
+.dmb-saved { color: var(--lime); font-size: 14px; font-weight: 600; }
+.dmb-x { font: inherit; line-height: 1; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line-2); background: transparent; color: var(--muted); cursor: pointer; padding: 0; }
+.dmb-x:hover { color: var(--danger); border-color: var(--danger); }
+.dmb-status:empty { display: none; }
+.dmb-modal-back { position: fixed; inset: 0; background: rgba(0,0,0,.6); backdrop-filter: blur(4px); display: grid; place-items: center; z-index: 100; padding: 20px; }
+.dmb-modal { background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 24px; max-width: 440px; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.dmb-modal h3 { font-size: 20px; margin-bottom: 8px; }
+.dmb-modal p { color: var(--muted); margin: 0 0 18px; }
+.dmb-header-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .dmb-note { font-size: 14px; color: var(--amber); background: rgba(245,194,107,.08); border: 1px solid rgba(245,194,107,.25); border-radius: 10px; padding: 10px 12px; }
 .dmb-error { color: var(--danger); font-weight: 600; }
 .dmb-meter { font-family: var(--font-mono); color: var(--lime); }

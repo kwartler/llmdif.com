@@ -80,10 +80,10 @@
     const saved = lsGet(lsKey);
     const label = isCode ? "Access code" : "Your OpenRouter key";
     if (saved) {
-      const forget = el("button", { class: "dmb-btn dmb-btn-ghost", type: "button", text: "Forget" });
+      const forget = el("button", { class: "dmb-x", type: "button", title: "Remove " + label.toLowerCase(), "aria-label": "Remove " + label.toLowerCase(), text: "\u00d7" });
       forget.addEventListener("click", () => { lsDel(lsKey); if (isCode) state.me = null; renderAccess(); });
       return el("div", { class: "dmb-access-row" }, [
-        el("span", { class: "dmb-saved", text: label + " saved on this browser." }), forget
+        el("span", { class: "dmb-saved", text: "\u2713 " + label + " saved" }), forget
       ]);
     }
     const input = el("input", {
@@ -114,39 +114,29 @@
 
     mount.appendChild(el("div", { class: "dmb-access-row" }, [el("label", { for: "dmb-mode", text: "Connect with" }), modeSel]));
     mount.appendChild(secretRow("code"));
-    if (m === "own") {
-      mount.appendChild(secretRow("key"));
-      mount.appendChild(el("p", { class: "dmb-note", text:
-        "Own key mode: your OpenRouter key pays for the calls, so the class limits do not apply. Keep your class access code saved too, so your work is still recorded and verified for grading. Use a key with a small credit limit, use a private window on shared computers, and delete the key after the course. The course never stores your key." }));
-    }
+    if (m === "own") mount.appendChild(secretRow("key"));
     mount.appendChild(el("p", { class: "dmb-status", id: "dmb-status", "aria-live": "polite" }));
     refreshStatus();
   }
 
+  // Shows a line only when something needs the student's attention.
   async function refreshStatus() {
     const s = document.getElementById("dmb-status");
+    const say = (t) => { if (s) s.textContent = t; };
     const m = mode();
     const code = lsGet(LS.code);
-    if (m === "own" && !lsGet(LS.key)) { if (s) s.textContent = "Enter your OpenRouter key."; return; }
-    if (!code) {
-      if (s) s.textContent = m === "own"
-        ? "No access code saved: calls go straight to OpenRouter and will NOT be verified for grading. Session cost " + fmtUsd(state.totalCost) + "."
-        : "Enter the access code from Canvas.";
-      return;
-    }
+    if (m === "own" && !lsGet(LS.key)) { say("Enter your OpenRouter key."); return; }
+    if (!code) { say(m === "own" ? "Add your class access code too, so your work is verified for grading." : "Enter the access code from Canvas."); return; }
     try {
       const r = await fetch(state.opts.apiBase + "/api/me", { headers: { Authorization: "Bearer " + code } });
       const j = await r.json();
-      if (!r.ok) { state.me = null; if (s) s.textContent = j.message || "Access code problem."; return; }
+      if (!r.ok) { state.me = null; say(j.message || "Access code problem."); return; }
       state.me = j;
-      if (s) {
-        s.textContent = "Signed in as " + (j.name || j.student_id) + ". " +
-          (m === "own" ? "Your own key pays for calls; your work is still verified."
-                       : "Remaining this term " + fmtUsd(j.remaining_term_usd) + "." + (j.paused ? " The class service is paused by the instructor." : "")) +
-          " Session cost " + fmtUsd(state.totalCost) + ".";
-      }
+      if (m === "class" && j.paused) say("The class service is paused by the instructor. You can switch to your own OpenRouter key.");
+      else if (m === "class" && j.remaining_term_usd <= 0) say("You have used your class budget. You can switch to your own OpenRouter key.");
+      else say("");
     } catch (e) {
-      if (s) s.textContent = "Could not reach the course service. Check your connection.";
+      say("Could not reach the course service. Check your connection.");
     }
   }
 
@@ -373,7 +363,8 @@
     const bundle = await buildBundle(extra);
     const who = (bundle.student_id || "student").replace(/[^A-Za-z0-9_-]/g, "");
     const day = bundle.exported_at.slice(0, 10);
-    download(state.opts.appId + "_" + who + "_" + day + ".json", JSON.stringify(bundle, null, 2), "application/json");
+    const tag = extra && extra.fileTag ? "_" + String(extra.fileTag).replace(/[^A-Za-z0-9_-]/g, "") : "";
+    download(state.opts.appId + tag + "_" + who + "_" + day + ".json", JSON.stringify(bundle, null, 2), "application/json");
     return bundle;
   }
 
@@ -385,6 +376,27 @@
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  // ---------- confirmation modal ----------
+  function confirmModal(title, body, okLabel) {
+    return new Promise((resolve) => {
+      const back = el("div", { class: "dmb-modal-back", role: "presentation" });
+      const ok = el("button", { class: "dmb-btn", type: "button", text: okLabel || "OK" });
+      const cancel = el("button", { class: "dmb-btn dmb-btn-ghost", type: "button", text: "Cancel" });
+      const box = el("div", { class: "dmb-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "dmb-modal-t" }, [
+        el("h3", { id: "dmb-modal-t", text: title }), el("p", { text: body }), el("div", { class: "dmb-access-row" }, [ok, cancel])
+      ]);
+      back.appendChild(box);
+      const done = (v) => { back.remove(); document.removeEventListener("keydown", onKey); resolve(v); };
+      const onKey = (e) => { if (e.key === "Escape") done(false); };
+      ok.addEventListener("click", () => done(true));
+      cancel.addEventListener("click", () => done(false));
+      back.addEventListener("click", (e) => { if (e.target === back) done(false); });
+      document.addEventListener("keydown", onKey);
+      document.body.appendChild(back);
+      cancel.focus();
+    });
   }
 
   // ---------- init ----------
@@ -408,6 +420,7 @@
     exportBundle: exportBundle,
     download: download,
     newSession: newSession,
+    confirmModal: confirmModal,
     onCost: (f) => state.costListeners.push(f),
     steps: () => state.steps.slice(),
     mode: mode,

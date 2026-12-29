@@ -56,8 +56,13 @@
 <body>
   <header class="dmb-header">
     <div class="dmb-header-inner">
-      <p class="kicker">Compare AI models</p>
-      <h1><span class="grad">llmdif.com</span></h1>
+      <div class="dmb-header-row">
+        <div>
+          <p class="kicker">Compare AI models</p>
+          <h1><span class="grad">llmdif.com</span></h1>
+        </div>
+        <button class="dmb-btn dmb-btn-ghost" id="reset" type="button">Clear and start over</button>
+      </div>
       <p class="dmb-tagline">One prompt, two models: answers, speed, thinking and cost side by side.</p>
       <p class="dmb-byline">A project by <a href="https://tedkwartler.com/" target="_blank" rel="noopener">Ted Kwartler</a></p>
     </div>
@@ -67,6 +72,12 @@
     <section class="dmb-card">
       <p class="kicker">01 connect</p>
       <div id="dmb-access"></div>
+    </section>
+
+    <section class="dmb-card">
+      <p class="kicker">02 business task</p>
+      <label for="preset">Pick a task (it sets the system prompts and user prompt below)</label>
+      <select id="preset"></select>
     </section>
 
     <div class="pair">
@@ -87,11 +98,9 @@
     </div>
 
     <section class="dmb-card">
-      <p class="kicker">02 prompt</p>
-      <label for="preset">Business task</label>
-      <select id="preset"></select>
-      <label for="user">User prompt</label>
-      <textarea id="user" rows="5"></textarea>
+      <p class="kicker">03 user prompt</p>
+      <label for="user" class="sr-only">User prompt</label>
+      <textarea id="user" rows="8"></textarea>
       <button class="dmb-btn dmb-btn-wide" id="run" type="button">Run comparison</button>
       <p id="runErr" class="dmb-error" role="alert"></p>
     </section>
@@ -102,13 +111,13 @@
     </div>
 
     <section class="dmb-card" id="metricsCard" hidden>
-      <p class="kicker">03 compare</p>
+      <p class="kicker">04 compare</p>
       <table class="dmb-table" id="metrics"></table>
       <p class="dmb-status">Thinking tokens are the model's hidden working before it answers. They are billed as output and add time.</p>
     </section>
 
     <section class="dmb-card" id="turnCard" hidden>
-      <p class="kicker">04 conversation growth</p>
+      <p class="kicker">05 conversation growth</p>
       <label for="followup">Follow-up message</label>
       <textarea id="followup" rows="2"></textarea>
       <button class="dmb-btn dmb-btn-ghost" id="sendFollowup" type="button">Send follow-up to both models</button>
@@ -117,12 +126,12 @@
     </section>
 
     <section class="dmb-card" id="scoreCard" hidden>
-      <p class="kicker">05 rate the first answers</p>
+      <p class="kicker">06 rate the first answers</p>
       <div id="rubric" class="rubric"></div>
     </section>
 
     <section class="dmb-card" id="scaleCard" hidden>
-      <p class="kicker">06 scale it up</p>
+      <p class="kicker">07 scale it up</p>
       <div class="pair tight">
         <div>
           <label for="volume">Conversations <span class="val" id="volumeVal"></span></label>
@@ -137,7 +146,7 @@
     </section>
 
     <section class="dmb-card" id="submitCard" hidden>
-      <p class="kicker">07 recommend and submit</p>
+      <p class="kicker">08 recommend and submit</p>
       <label for="recModel">Which model would you use for this task?</label>
       <select id="recModel"></select>
       <label for="recommendation">Why? (quality, speed and cost, in business terms)</label>
@@ -146,9 +155,8 @@
       <textarea id="reflection" rows="3"></textarea>
       <div class="dmb-access-row" style="margin-top:14px">
         <button class="dmb-btn" id="export" type="button">Download my submission</button>
-        <button class="dmb-btn dmb-btn-ghost" id="reset" type="button">Start over</button>
       </div>
-      <p class="dmb-status">Upload the file to Canvas exactly as downloaded. Editing it is an academic integrity violation.</p>
+      <p class="dmb-status">Upload the file to Canvas exactly as downloaded (one file per task). Editing it is an academic integrity violation.</p>
     </section>
 
     <section class="dmb-card dmb-about">

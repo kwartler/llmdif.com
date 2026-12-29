@@ -25,9 +25,9 @@
     },
     {
       id: "summary", name: "Executive summary of results",
-      system: "You write concise summaries for senior executives.",
-      user: "Summarize these quarterly results for the CEO in three bullet points and one recommended action.\n\nRevenue was $41.2M, up 6% year over year but 3% below plan. Online sales grew 22% while store sales fell 4%. Gross margin slipped from 38.1% to 36.4%, mainly from higher shipping costs and promotions in the last six weeks. Customer acquisition cost rose 18%. Repeat purchase rate improved from 31% to 34%. Inventory is 12% above target, concentrated in outdoor furniture.",
-      followup: "The CEO asks: what is the single biggest risk in these numbers? Answer in two sentences."
+      system: "You write concise, accurate summaries of financial results for senior executives. Use only the figures given and state the period for every number.",
+      user: "The CEO needs three bullet points and one recommended action, under 150 words, from the notes below. Every number must keep its correct time period.\n\nNotes from the finance team (draft, figures in USD unless stated):\nQ3 FY2026 (Jul to Sep) net revenue came in at $41.2M against a plan of $42.5M, which is 3.1% short of plan but 6.2% ahead of Q3 FY2025's $38.8M; sequentially, against Q2 FY2026's $39.6M, it is up roughly 4%. Year to date (nine months) revenue is $118.9M, versus $112.4M in the same nine months last year, although last year's YTD figure was restated upward by $0.7M in August after a returns-accounting correction, so the originally reported comparable was $111.7M. Online revenue grew 22% year over year in Q3 and is now 47% of revenue (it was 41% a year ago), while stores fell 4% in the quarter and 2% YTD. Gross margin was 36.4% in Q3, down from 38.1% in Q3 last year (that is 170 basis points, not 1.7%), and 37.2% for the trailing twelve months; management attributes about 110 bps of the quarterly decline to shipping costs and the rest to promotions in the final six weeks of the quarter, which were extended into October. Customer acquisition cost rose 18% in Q3 to $64 per new customer (Q3 last year: $54), but the repeat purchase rate on a trailing twelve month basis improved from 31% to 34%. Inventory at quarter end was $27.3M, 12% above the $24.4M target, with roughly two thirds of the excess in outdoor furniture, a category whose sell-through typically drops after September. Operating expenses, excluding a one-time $1.1M lease termination charge in Q2, were flat as a share of revenue at 29%. Note that the board deck from October rounded Q3 revenue to $41M and quoted margin as 36%; the figures here supersede it.",
+      followup: "The CEO asks: what is the single biggest risk in these numbers? Answer in two sentences and cite the figures and periods you rely on."
     },
     {
       id: "classify", name: "Label customer reviews",
@@ -75,15 +75,13 @@
 
   // ---------- setup ----------
   async function setup() {
-    try { models = await DMB.models(); } catch (e) { $("runErr").textContent = "Could not load the model list. Reload the page."; return; }
+    try { if (!models.length) models = await DMB.models(); } catch (e) { $("runErr").textContent = "Could not load the model list. Reload the page."; return; }
     for (const s of SIDES) {
       const sel = $("model" + s);
       sel.innerHTML = models.map(m => '<option value="' + esc(m.id) + '">' + esc(m.label) + "</option>").join("");
       if (!app.side[s].model || !models.some(m => m.id === app.side[s].model)) app.side[s].model = models[s === "A" ? 0 : 1].id;
       sel.value = app.side[s].model;
-      sel.addEventListener("change", () => { app.side[s].model = sel.value; app.side[s].turns = []; app.side[s].error = ""; save(); render(); });
       $("system" + s).value = app.side[s].system;
-      $("system" + s).addEventListener("input", () => { app.side[s].system = $("system" + s).value; save(); });
     }
     $("preset").innerHTML = PRESETS.map(p => '<option value="' + p.id + '">' + esc(p.name) + "</option>").join("");
     $("preset").value = app.presetId;
@@ -205,19 +203,24 @@
     if (!any) return;
     // Bars for each model: turn 1 = prompt + thinking + answer; turn 2 = resent history + follow-up + thinking + answer.
     const data = SIDES.map(s => {
-      const t1 = app.side[s].turns[0], t2 = app.side[s].turns[1];
+      const side = app.side[s], t1 = side.turns[0], t2 = side.turns[1];
       if (!t1) return null;
-      const prompt = t1.input_tokens, ans1 = answerTokens(t1), think1 = t1.reasoning_tokens || 0;
-      const rows = [{ label: "Turn 1", segs: [["prompt", prompt], ["think", think1], ["ans1", ans1]] }];
+      // The provider reports one input count. Split it between system and user prompt by text length (an estimate).
+      const sysChars = (side.system || "").length, userChars = (app.user || "").length;
+      const sys = Math.round(t1.input_tokens * sysChars / Math.max(1, sysChars + userChars));
+      const user = t1.input_tokens - sys;
+      const think1 = t1.reasoning_tokens || 0, ans1 = answerTokens(t1);
+      const rows = [{ label: "Turn 1", segs: [["sys", sys], ["prompt", user], ["think", think1], ["ans1", ans1]] }];
       if (t2) {
-        const follow = Math.max(0, t2.input_tokens - prompt - ans1);
-        rows.push({ label: "Turn 2", segs: [["prompt", prompt], ["ans1", ans1], ["follow", follow], ["think", t2.reasoning_tokens || 0], ["ans2", answerTokens(t2)]], input: t2.input_tokens, cached: t2.cached_tokens });
+        let follow = t2.input_tokens - t1.input_tokens - ans1;
+        if (follow <= 0) follow = Math.ceil((app.followup || "").length / 4);
+        rows.push({ label: "Turn 2", segs: [["sys", sys], ["prompt", user], ["ans1", ans1], ["follow", follow], ["think", t2.reasoning_tokens || 0], ["ans2", answerTokens(t2)]], input: t2.input_tokens, cached: t2.cached_tokens });
       }
-      return { s: s, name: info(app.side[s].model).label, ctx: info(app.side[s].model).context, rows: rows };
+      return { s: s, name: info(side.model).label, ctx: info(side.model).context, rows: rows };
     }).filter(Boolean);
     const max = Math.max(1, ...data.flatMap(d => d.rows.map(r => r.segs.reduce((a, x) => a + x[1], 0))));
-    const names = { prompt: "Your prompt (with system prompt)", ans1: "First answer", follow: "Follow-up", ans2: "Second answer", think: "Thinking" };
-    let h = '<div class="legend">' + ["prompt", "ans1", "follow", "ans2", "think"].map(k => '<span><i class="seg ' + k + '"></i>' + names[k] + "</span>").join("") + "</div>";
+    const names = { sys: "System prompt", prompt: "User prompt", ans1: "First answer", follow: "Follow-up", ans2: "Second answer", think: "Thinking" };
+    let h = '<div class="legend">' + ["sys", "prompt", "ans1", "follow", "ans2", "think"].map(k => '<span><i class="seg ' + k + '"></i>' + names[k] + "</span>").join("") + "</div>";
     for (const d of data) {
       h += '<div><div class="model">' + esc(d.name) + "</div>";
       for (const r of d.rows) {
@@ -230,10 +233,10 @@
     }
     $("stack").innerHTML = h;
     const withT2 = data.filter(d => d.rows[1]);
-    let note = "Turn 2 resends your prompt and the first answer, because the model has no memory between requests. Thinking is billed once and not resent.";
+    let note = "Turn 2 resends the system prompt, your prompt and the first answer, because the model has no memory between requests, so a long system prompt is paid for on every turn. Thinking is billed once and not resent. (The system and user prompt split is estimated from their length.)";
     for (const d of withT2) {
       const used = d.rows[1].input, pct = d.ctx ? 100 * used / d.ctx : 0;
-      note += " " + d.name + ": " + n(used) + " input tokens, " + (pct < 0.01 ? "under 0.01" : pct.toFixed(2)) + "% of its " + n(d.ctx) + " token context window" +
+      note += " " + d.name + ": " + n(used) + " input tokens" + (d.ctx ? ", " + (pct < 0.01 ? "under 0.01" : pct.toFixed(2)) + "% of its " + n(d.ctx) + " token context window" : "") +
         (d.rows[1].cached ? ", " + n(d.rows[1].cached) + " from KV cache." : ".");
     }
     if (withT2.length) note += " A KV cache reuses the repeated start of a conversation, often at a discount, but it still fills the context window.";
@@ -327,8 +330,9 @@
     app.recommendation = $("recommendation").value;
     app.reflection = $("reflection").value;
     save();
-    if ((!app.recModel || !app.recommendation.trim()) && !confirm("You have not chosen a model or written why. Download anyway?")) return;
+    if ((!app.recModel || !app.recommendation.trim()) && !(await DMB.confirmModal("Download anyway?", "You have not chosen a model or written why yet.", "Download"))) return;
     await DMB.exportBundle({
+      fileTag: app.presetId,
       reflection: app.reflection,
       artifacts: {
         task: { preset: app.presetId, prompt: app.user, followup: app.followup },
@@ -345,12 +349,19 @@
 
   // ---------- wiring ----------
   function wire() {
+    for (const s of SIDES) {
+      $("model" + s).addEventListener("change", () => { app.side[s].model = $("model" + s).value; app.side[s].turns = []; app.side[s].error = ""; save(); render(); });
+      $("system" + s).addEventListener("input", () => { app.side[s].system = $("system" + s).value; save(); });
+    }
     $("preset").addEventListener("change", () => {
       const p = PRESETS.find(x => x.id === $("preset").value);
       app.presetId = p.id; app.user = p.user; app.followup = p.followup;
       for (const s of SIDES) { app.side[s].system = p.system; $("system" + s).value = p.system; }
       $("user").value = p.user; $("followup").value = p.followup;
+      for (const s of SIDES) { app.side[s].turns = []; app.side[s].error = ""; }
+      app.scores = { A: {}, B: {} };
       save();
+      render();
     });
     $("user").addEventListener("input", () => { app.user = $("user").value; save(); });
     $("followup").addEventListener("input", () => { app.followup = $("followup").value; save(); });
@@ -362,12 +373,17 @@
     for (const id of ["recommendation", "reflection"]) $(id).addEventListener("input", () => { app[id] = $(id).value; save(); });
     $("recModel").addEventListener("change", () => { app.recModel = $("recModel").value; save(); });
     $("export").addEventListener("click", doExport);
-    $("reset").addEventListener("click", () => {
-      if (!confirm("Start over? This clears your answers and ratings from this browser. Download your submission first.")) return;
+    $("reset").addEventListener("click", async () => {
+      const ok = await DMB.confirmModal("Clear and start over?", "This clears your answers, ratings and session cost from this browser so you can try again. Download your submission first if you need it. Your access code stays saved.", "Clear everything");
+      if (!ok) return;
       try { localStorage.removeItem(STATE_KEY); } catch (e) { /* ignore */ }
       DMB.newSession();
       app = fresh();
-      setup().then(render);
+      $("volume").value = app.volumeExp; $("turns").value = app.turnsPerConv; $("kv").checked = app.kv;
+      $("runErr").textContent = "";
+      await setup();
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
     });
   }
 
