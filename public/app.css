@@ -1,0 +1,35 @@
+/* AI assisted with Claude
+   LLM Dif additions on top of dmb-theme.css */
+.dmb-header .sub { font-weight: 400; font-size: 1rem; opacity: .85; margin-left: 6px; }
+label { display: block; font-weight: 600; margin: 10px 0 4px; color: var(--dmb-indigo); }
+.dmb-access-row label { display: inline; margin: 0; }
+.params input { width: 100px; }
+h3 { color: var(--dmb-indigo); font-size: 1rem; margin: 18px 0 6px; }
+
+.model-picker { display: grid; gap: 6px 16px; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); margin: 8px 0 12px; }
+.model-picker label { display: flex; gap: 8px; align-items: center; font-weight: 400; color: var(--dmb-ink); margin: 0; cursor: pointer; }
+.badge { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; padding: 1px 6px; border-radius: 10px; }
+.badge.premium { background: #F7E3E6; color: var(--dmb-crimson-dark); }
+.badge.class { background: #E7EAF3; color: var(--dmb-indigo); }
+.price { color: var(--dmb-muted); font-size: .82rem; }
+
+.columns { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.col { border: 1px solid var(--dmb-line); border-radius: var(--dmb-radius); background: #fff; display: flex; flex-direction: column; min-width: 0; }
+.col-head { padding: 8px 10px; border-bottom: 1px solid var(--dmb-line); background: var(--dmb-wash); border-radius: var(--dmb-radius) var(--dmb-radius) 0 0; }
+.col-head strong { color: var(--dmb-indigo); }
+.col-stats { font-family: var(--dmb-mono); font-size: .8rem; color: var(--dmb-muted); margin-top: 2px; }
+.col-body { padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow-y: auto; font-size: .93rem; }
+.col-body .turn { border-top: 1px dashed var(--dmb-line); margin-top: 10px; padding-top: 8px; }
+.col-body .turn:first-child { border-top: none; margin-top: 0; padding-top: 0; }
+.col-body .who { font-size: .78rem; font-weight: 700; color: var(--dmb-muted); text-transform: uppercase; }
+.col-err { color: var(--dmb-crimson-dark); font-weight: 600; padding: 0 10px 10px; }
+
+.followup { margin-top: 14px; }
+.followup button { margin-top: 8px; }
+.table-wrap { overflow-x: auto; }
+.bar { display: inline-block; height: 10px; background: var(--dmb-crimson); border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.num { font-family: var(--dmb-mono); text-align: right; white-space: nowrap; }
+#rubric select { min-width: 64px; }
+#rubric input[type=text] { width: 100%; min-width: 160px; }
+.best { font-weight: 700; color: var(--dmb-ok); }
+.run-row { margin-top: 6px; }

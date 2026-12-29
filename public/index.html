@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<!-- AI assisted with Claude -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LLM Dif: compare AI models side by side on cost, speed and quality | A project by Ted Kwartler</title>
+  <meta name="description" content="Send one business task to several large language models at once and compare answer quality, speed, token use and cost, then estimate what each model would cost at business scale.">
+  <meta name="author" content="Ted Kwartler">
+  <link rel="canonical" href="https://llmdif.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="LLM Dif">
+  <meta property="og:title" content="LLM Dif: compare AI models side by side">
+  <meta property="og:description" content="One prompt, several models: compare quality, latency, tokens and cost, then price it at business scale.">
+  <meta property="og:url" content="https://llmdif.com/">
+  <meta property="og:image" content="https://llmdif.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="dmb-theme.css">
+  <link rel="stylesheet" href="app.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "@id": "https://llmdif.com/#app",
+        "name": "LLM Dif",
+        "alternateName": "AI Model Comparison",
+        "url": "https://llmdif.com/",
+        "description": "Send one business task to several large language models at once and compare answer quality, speed, token use and cost, then estimate what each model would cost at business scale.",
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "Any (web browser)",
+        "isAccessibleForFree": true,
+        "dateModified": "2026-12-29",
+        "teaches": ["Comparing large language models", "LLM token economics", "LLM latency and cost tradeoffs", "Evaluating AI output for business use"],
+        "author": { "@id": "https://tedkwartler.com/#ted" },
+        "creator": { "@id": "https://tedkwartler.com/#ted" }
+      },
+      {
+        "@type": "Person",
+        "@id": "https://tedkwartler.com/#ted",
+        "name": "Ted Kwartler",
+        "url": "https://tedkwartler.com/"
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Why does the same prompt cost different amounts on different models?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Each model charges a different price per million input and output tokens, and models also count tokens differently and write answers of different length. Cost is roughly input tokens times the input price plus output tokens times the output price." }
+          },
+          {
+            "@type": "Question",
+            "name": "Why does each follow-up message get more expensive?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Chat models do not remember earlier turns on their own. Every request resends the whole conversation so far, so input tokens, and the cost of each turn, grow as the conversation gets longer." }
+          },
+          {
+            "@type": "Question",
+            "name": "Is the most expensive model always the best choice?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. For many routine business tasks a smaller model gives an answer that is good enough at a fraction of the cost and with lower latency. The right choice depends on how much quality matters for the task and how many times it runs per day." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="dmb-header">
+    <h1>LLM Dif <span class="sub">compare AI models side by side</span></h1>
+    <p class="dmb-byline">A project by <a href="https://tedkwartler.com/">Ted Kwartler</a></p>
+  </header>
+
+  <main class="dmb-main">
+    <section class="dmb-card" aria-labelledby="access-h">
+      <h2 id="access-h">1. Connect</h2>
+      <div id="dmb-access"></div>
+    </section>
+
+    <section class="dmb-card" aria-labelledby="task-h">
+      <h2 id="task-h">2. Set up the task</h2>
+      <div class="dmb-access-row">
+        <label for="preset">Business task</label>
+        <select id="preset"></select>
+      </div>
+      <label for="system">System prompt (optional)</label>
+      <textarea id="system" rows="2"></textarea>
+      <label for="user">Your prompt</label>
+      <textarea id="user" rows="7"></textarea>
+      <div class="dmb-access-row params">
+        <label for="temperature">Temperature</label>
+        <input id="temperature" type="number" min="0" max="2" step="0.1" value="0.7">
+        <label for="maxTokens">Max output tokens</label>
+        <input id="maxTokens" type="number" min="50" max="4000" step="50" value="600">
+      </div>
+    </section>
+
+    <section class="dmb-card" aria-labelledby="models-h">
+      <h2 id="models-h">3. Pick 2 to 4 models</h2>
+      <p class="dmb-status">Premium models cost several times more per token. Use them on purpose.</p>
+      <div id="modelPicker" class="model-picker"></div>
+      <div class="dmb-access-row run-row">
+        <button class="dmb-btn" id="run" type="button">Run all models</button>
+        <span>Session cost <span class="dmb-meter" id="dmb-cost">$0.00000</span></span>
+      </div>
+      <p id="runErr" class="dmb-error" role="alert"></p>
+    </section>
+
+    <section class="dmb-card" aria-labelledby="results-h" id="resultsCard" hidden>
+      <h2 id="results-h">4. Compare</h2>
+      <div id="columns" class="columns"></div>
+      <div class="followup">
+        <label for="followup">Follow-up message (sent to every model, with its own conversation so far)</label>
+        <textarea id="followup" rows="2" placeholder="For example: Make it shorter and more formal."></textarea>
+        <button class="dmb-btn dmb-btn-ghost" id="sendFollowup" type="button">Send follow-up to all</button>
+      </div>
+      <h3>Metrics by model</h3>
+      <div class="table-wrap"><table class="dmb-table" id="metrics"></table></div>
+      <h3>Context growth: input tokens per turn</h3>
+      <p class="dmb-status">Every turn resends the whole conversation, so input tokens climb even when your new message is short.</p>
+      <div class="table-wrap"><table class="dmb-table" id="growth"></table></div>
+      <h3>Estimated versus billed tokens</h3>
+      <p class="dmb-status">The estimate uses a common rule of thumb (about 4 characters per token). The billed number comes from the model provider. Explain any gap in your reflection.</p>
+      <div class="table-wrap"><table class="dmb-table" id="estimate"></table></div>
+    </section>
+
+    <section class="dmb-card" aria-labelledby="score-h" id="scoreCard" hidden>
+      <h2 id="score-h">5. Score each answer</h2>
+      <p class="dmb-status">1 = poor, 5 = excellent. Judge the answers to your first prompt for this business task.</p>
+      <div class="table-wrap"><table class="dmb-table" id="rubric"></table></div>
+    </section>
+
+    <section class="dmb-card" aria-labelledby="scale-h" id="scaleCard" hidden>
+      <h2 id="scale-h">6. Price it at business scale</h2>
+      <div class="dmb-access-row">
+        <label for="callsPerDay">Calls per day</label>
+        <input id="callsPerDay" type="number" min="1" step="100" value="5000">
+        <label for="daysPerMonth">Days per month</label>
+        <input id="daysPerMonth" type="number" min="1" max="31" value="30">
+      </div>
+      <p class="dmb-status">Uses each model's average cost and time per call from this session.</p>
+      <div class="table-wrap"><table class="dmb-table" id="scale"></table></div>
+    </section>
+
+    <section class="dmb-card" aria-labelledby="submit-h" id="submitCard" hidden>
+      <h2 id="submit-h">7. Recommend and submit</h2>
+      <label for="recModel">Which model would you recommend for this task?</label>
+      <select id="recModel"></select>
+      <label for="recommendation">Recommendation (quality, cost and speed tradeoff, in business terms)</label>
+      <textarea id="recommendation" rows="5"></textarea>
+      <label for="reflection">Reflection (what surprised you, the token estimate gap, what you would test next)</label>
+      <textarea id="reflection" rows="5"></textarea>
+      <div class="dmb-access-row">
+        <button class="dmb-btn" id="export" type="button">Download my submission (JSON)</button>
+        <button class="dmb-btn dmb-btn-ghost" id="reset" type="button">Start over</button>
+      </div>
+      <p class="dmb-status">Upload the downloaded file to Canvas exactly as it was saved. Editing the file is an academic integrity violation.</p>
+    </section>
+
+    <section class="dmb-card dmb-about" aria-labelledby="about-h">
+      <h2 id="about-h">About LLM Dif</h2>
+      <p>LLM Dif sends the same business task to several large language models at once and shows the answers side by side, together with how long each model took, how many tokens it read and wrote, and what the call cost. It turns abstract pricing tables into something you can feel: a model that costs ten times more per token is not ten times better at writing a customer email, and a fast cheap model can be the right business choice when a task runs thousands of times a day.</p>
+      <p>The tool also shows why conversations get more expensive as they go on. Chat models keep no memory between requests, so every follow-up resends the whole conversation, and input tokens grow with each turn. A scale calculator converts the per call numbers into a monthly cost estimate, so model choice becomes a business decision about quality, latency and budget rather than a guess. LLM Dif was built for teaching data mining and AI to business students, and it works for anyone who wants a quick, hands-on comparison of current models.</p>
+      <h2>FAQ</h2>
+      <details><summary>Why does the same prompt cost different amounts on different models?</summary><p>Each model charges a different price per million input and output tokens, and models also count tokens differently and write answers of different length. Cost is roughly input tokens times the input price plus output tokens times the output price.</p></details>
+      <details><summary>Why does each follow-up message get more expensive?</summary><p>Chat models do not remember earlier turns on their own. Every request resends the whole conversation so far, so input tokens, and the cost of each turn, grow as the conversation gets longer.</p></details>
+      <details><summary>Is the most expensive model always the best choice?</summary><p>No. For many routine business tasks a smaller model gives an answer that is good enough at a fraction of the cost and with lower latency. The right choice depends on how much quality matters for the task and how many times it runs per day.</p></details>
+      <details><summary>What is time to first token?</summary><p>The time between sending a request and seeing the first word of the answer. It drives how fast an app feels to a user, separately from how long the full answer takes.</p></details>
+      <details><summary>Is my data stored?</summary><p>Your prompts and answers stay in your browser until you download them. The course service records usage (model, tokens, cost and time), not the text of your prompts.</p></details>
+    </section>
+  </main>
+
+  <footer class="dmb-footer">
+    <p>This project is created by <a href="https://tedkwartler.com/">Tedkwartler.com</a></p>
+    <p>&copy; <span id="dmb-year">2027</span> Ted Kwartler</p>
+  </footer>
+
+  <script src="config.js"></script>
+  <script src="dmb-kit.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

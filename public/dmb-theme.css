@@ -1,0 +1,68 @@
+/* AI assisted with Claude
+   Shared theme for the course apps: Harvard inspired palette, no Harvard name or logo. */
+:root {
+  --dmb-crimson: #A51C30;
+  --dmb-crimson-dark: #7A1323;
+  --dmb-indigo: #293352;
+  --dmb-ink: #1E1E1E;
+  --dmb-muted: #5C5C5C;
+  --dmb-line: #D9D6D0;
+  --dmb-paper: #FFFFFF;
+  --dmb-wash: #F6F4F1;
+  --dmb-ok: #2E6B3F;
+  --dmb-warn: #8A5A00;
+  --dmb-radius: 8px;
+  --dmb-font: "Source Sans 3", "Segoe UI", Helvetica, Arial, sans-serif;
+  --dmb-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: var(--dmb-font); color: var(--dmb-ink); background: var(--dmb-wash); line-height: 1.5; }
+a { color: var(--dmb-crimson); }
+a:hover { color: var(--dmb-crimson-dark); }
+
+.dmb-header { background: var(--dmb-indigo); color: #fff; padding: 18px 24px; border-bottom: 4px solid var(--dmb-crimson); }
+.dmb-header h1 { margin: 0; font-size: 1.6rem; letter-spacing: .2px; }
+.dmb-byline { margin: 4px 0 0; font-size: .95rem; color: #E4E6EE; }
+.dmb-byline a { color: #fff; }
+
+.dmb-main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 40px; }
+.dmb-card { background: var(--dmb-paper); border: 1px solid var(--dmb-line); border-radius: var(--dmb-radius); padding: 16px 18px; margin: 0 0 16px; }
+.dmb-card h2 { margin: 0 0 10px; font-size: 1.15rem; color: var(--dmb-indigo); }
+
+.dmb-access-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.dmb-access-row input, .dmb-access-row select { min-width: 260px; }
+input, select, textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--dmb-line); border-radius: 6px; background: #fff; color: var(--dmb-ink); }
+textarea { width: 100%; min-height: 110px; resize: vertical; }
+input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--dmb-crimson); outline-offset: 1px; }
+
+.dmb-btn { font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--dmb-crimson); background: var(--dmb-crimson); color: #fff; cursor: pointer; }
+.dmb-btn:hover { background: var(--dmb-crimson-dark); }
+.dmb-btn:disabled { opacity: .55; cursor: not-allowed; }
+.dmb-btn-ghost { background: #fff; color: var(--dmb-crimson); }
+.dmb-btn-ghost:hover { background: var(--dmb-wash); color: var(--dmb-crimson-dark); }
+
+.dmb-status { margin: 4px 0 0; color: var(--dmb-muted); font-size: .92rem; }
+.dmb-saved { color: var(--dmb-ok); }
+.dmb-note { font-size: .88rem; color: var(--dmb-warn); background: #FFF8E8; border: 1px solid #EBD9A6; border-radius: 6px; padding: 8px 10px; }
+.dmb-error { color: var(--dmb-crimson-dark); font-weight: 600; }
+.dmb-mono { font-family: var(--dmb-mono); font-size: .88rem; }
+.dmb-output { white-space: pre-wrap; background: var(--dmb-wash); border: 1px solid var(--dmb-line); border-radius: 6px; padding: 10px 12px; min-height: 80px; }
+.dmb-meter { font-family: var(--dmb-mono); font-weight: 600; }
+
+.dmb-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+table.dmb-table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+.dmb-table th, .dmb-table td { border-bottom: 1px solid var(--dmb-line); padding: 6px 8px; text-align: left; vertical-align: top; }
+.dmb-table th { color: var(--dmb-indigo); }
+
+.dmb-about h2 { color: var(--dmb-indigo); }
+.dmb-about details { margin: 6px 0; }
+.dmb-about summary { cursor: pointer; font-weight: 600; }
+
+.dmb-footer { text-align: center; color: var(--dmb-muted); font-size: .9rem; padding: 20px 24px 30px; border-top: 1px solid var(--dmb-line); }
+.dmb-footer a { font-weight: 600; }
+
+@media (max-width: 640px) {
+  .dmb-access-row input, .dmb-access-row select { min-width: 0; width: 100%; }
+  .dmb-header h1 { font-size: 1.3rem; }
+}

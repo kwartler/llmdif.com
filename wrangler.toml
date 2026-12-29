@@ -1,0 +1,7 @@
+# AI assisted with Claude
+# Static site on Cloudflare (Workers static assets). Deploy: npx wrangler deploy
+name = "llmdif"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./public"
