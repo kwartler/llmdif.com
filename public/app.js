@@ -226,20 +226,15 @@
       for (const r of d.rows) {
         const tot = r.segs.reduce((a, x) => a + x[1], 0);
         h += '<div class="row"><span class="lab">' + r.label + '</span><div class="bar">' +
-          r.segs.filter(x => x[1] > 0).map(x => '<span class="seg ' + x[0] + '" style="width:' + (100 * x[1] / max).toFixed(2) + '%" title="' + names[x[0]] + ": " + n(x[1]) + ' tokens"></span>').join("") +
+          r.segs.filter(x => x[1] > 0).map(x => '<span class="seg ' + x[0] + '" style="width:' + (100 * x[1] / max).toFixed(2) + '%" data-tip="' + names[x[0]] + ": " + n(x[1]) + " tokens" + (x[0] === "sys" || x[0] === "prompt" ? " (estimated from length)" : "") + '"></span>').join("") +
           '</div><span class="tot">' + n(tot) + " tok</span></div>";
       }
       h += "</div>";
     }
     $("stack").innerHTML = h;
     const withT2 = data.filter(d => d.rows[1]);
-    let note = "Turn 2 resends the system prompt, your prompt and the first answer, because the model has no memory between requests, so a long system prompt is paid for on every turn. Thinking is billed once and not resent. (The system and user prompt split is estimated from their length.)";
-    for (const d of withT2) {
-      const used = d.rows[1].input, pct = d.ctx ? 100 * used / d.ctx : 0;
-      note += " " + d.name + ": " + n(used) + " input tokens" + (d.ctx ? ", " + (pct < 0.01 ? "under 0.01" : pct.toFixed(2)) + "% of its " + n(d.ctx) + " token context window" : "") +
-        (d.rows[1].cached ? ", " + n(d.rows[1].cached) + " from KV cache." : ".");
-    }
-    if (withT2.length) note += " A KV cache reuses the repeated start of a conversation, often at a discount, but it still fills the context window.";
+    const note = "Turn 2 resends the system prompt, your prompt and the first answer, because the model has no memory between requests, so a long system prompt is paid for on every turn. Thinking is billed once and not resent." +
+      (withT2.length ? " A key value (KV) cache is an efficient way to save previous conversation turns. It is billed at a discount but still fills the context window." : "");
     $("stackNote").textContent = note;
   }
 
@@ -348,7 +343,26 @@
   }
 
   // ---------- wiring ----------
+  // Hover tooltip for the bar segments.
+  function wireTooltip() {
+    const tip = document.createElement("div");
+    tip.className = "tip";
+    tip.hidden = true;
+    document.body.appendChild(tip);
+    const box = $("stack");
+    box.addEventListener("mousemove", (e) => {
+      const seg = e.target.closest(".seg[data-tip]");
+      if (!seg) { tip.hidden = true; return; }
+      tip.textContent = seg.getAttribute("data-tip");
+      tip.hidden = false;
+      tip.style.left = (e.clientX + 12) + "px";
+      tip.style.top = (e.clientY - 34) + "px";
+    });
+    box.addEventListener("mouseleave", () => { tip.hidden = true; });
+  }
+
   function wire() {
+    wireTooltip();
     for (const s of SIDES) {
       $("model" + s).addEventListener("change", () => { app.side[s].model = $("model" + s).value; app.side[s].turns = []; app.side[s].error = ""; save(); render(); });
       $("system" + s).addEventListener("input", () => { app.side[s].system = $("system" + s).value; save(); });
