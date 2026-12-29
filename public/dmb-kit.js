@@ -8,7 +8,9 @@
 //
 // Key modes:
 //   "class" (default) calls the course Worker with the student's access code. Usage is signed.
-//   "own"   calls OpenRouter directly with the student's own key. Usage is NOT verified.
+//   "own"   the student's own OpenRouter key pays. With an access code saved, calls still go
+//           through the course Worker (logged and signed, no class caps). Without one, calls go
+//           straight to OpenRouter and are NOT verified.
 // Neither the access code nor an own key is ever written to an export.
 
 (function () {
@@ -69,77 +71,79 @@
   }
 
   // ---------- access panel ----------
+  // The class access code identifies the student in both modes. In own key mode
+  // the student's OpenRouter key pays, and calls still go through the course
+  // Worker (logged and signed) when an access code is saved.
+  function secretRow(kind) {
+    const isCode = kind === "code";
+    const lsKey = isCode ? LS.code : LS.key;
+    const saved = lsGet(lsKey);
+    const label = isCode ? "Access code" : "Your OpenRouter key";
+    if (saved) {
+      const forget = el("button", { class: "dmb-btn dmb-btn-ghost", type: "button", text: "Forget" });
+      forget.addEventListener("click", () => { lsDel(lsKey); if (isCode) state.me = null; renderAccess(); });
+      return el("div", { class: "dmb-access-row" }, [
+        el("span", { class: "dmb-saved", text: label + " saved on this browser." }), forget
+      ]);
+    }
+    const input = el("input", {
+      id: "dmb-" + kind, type: "password", autocomplete: "off", spellcheck: "false",
+      placeholder: isCode ? "XXXX-XXXX-XXXX-XXXX" : "sk-or-...", "aria-label": label
+    });
+    const save = el("button", { class: "dmb-btn", type: "button", text: "Save" });
+    save.addEventListener("click", async () => {
+      const v = input.value.trim();
+      if (!v) return;
+      lsSet(lsKey, v);
+      renderAccess();
+    });
+    return el("div", { class: "dmb-access-row" }, [el("label", { for: "dmb-" + kind, text: label }), input, save]);
+  }
+
   function renderAccess() {
     const mount = document.querySelector(state.opts.mount || "#dmb-access");
     if (!mount) return;
     mount.innerHTML = "";
     const m = mode();
-    const status = el("p", { class: "dmb-status", id: "dmb-status", "aria-live": "polite" });
-
-    const modeSel = el("select", { id: "dmb-mode", "aria-label": "How to connect" }, [
-      el("option", { value: "class", text: "Class access code (from Canvas)" }),
-      el("option", { value: "own", text: "My own OpenRouter key" })
+    const modeSel = el("select", { id: "dmb-mode", "aria-label": "Who pays for the AI calls" }, [
+      el("option", { value: "class", text: "Class access code (course pays)" }),
+      el("option", { value: "own", text: "My own OpenRouter key (I pay)" })
     ]);
     modeSel.value = m;
     modeSel.addEventListener("change", () => { lsSet(LS.mode, modeSel.value); renderAccess(); });
 
-    const input = el("input", {
-      id: "dmb-secret", type: "password", autocomplete: "off", spellcheck: "false",
-      placeholder: m === "class" ? "XXXX-XXXX-XXXX-XXXX" : "sk-or-...",
-      "aria-label": m === "class" ? "Access code" : "OpenRouter key"
-    });
-    const saved = m === "class" ? lsGet(LS.code) : lsGet(LS.key);
-    const save = el("button", { class: "dmb-btn", type: "button", text: "Save" });
-    save.addEventListener("click", async () => {
-      const v = input.value.trim();
-      if (!v) return;
-      lsSet(m === "class" ? LS.code : LS.key, v);
-      input.value = "";
-      await refreshStatus();
-      renderAccess();
-    });
-    const forget = el("button", { class: "dmb-btn dmb-btn-ghost", type: "button", text: "Forget" });
-    forget.addEventListener("click", () => {
-      lsDel(m === "class" ? LS.code : LS.key);
-      state.me = null;
-      renderAccess();
-    });
-
-    mount.appendChild(el("div", { class: "dmb-access-row" }, [
-      el("label", { for: "dmb-mode", text: "Connect with" }), modeSel
-    ]));
-    if (saved) {
-      mount.appendChild(el("div", { class: "dmb-access-row" }, [
-        el("span", { class: "dmb-saved", text: (m === "class" ? "Access code saved on this browser." : "Your key is saved on this browser.") }),
-        forget
-      ]));
-    } else {
-      mount.appendChild(el("div", { class: "dmb-access-row" }, [input, save]));
-    }
+    mount.appendChild(el("div", { class: "dmb-access-row" }, [el("label", { for: "dmb-mode", text: "Connect with" }), modeSel]));
+    mount.appendChild(secretRow("code"));
     if (m === "own") {
+      mount.appendChild(secretRow("key"));
       mount.appendChild(el("p", { class: "dmb-note", text:
-        "Own key mode: calls go straight to OpenRouter and your usage is not verified by the course. Use a key with a small credit limit, use a private window on shared computers, and delete the key after the course." }));
+        "Own key mode: your OpenRouter key pays for the calls, so the class limits do not apply. Keep your class access code saved too, so your work is still recorded and verified for grading. Use a key with a small credit limit, use a private window on shared computers, and delete the key after the course. The course never stores your key." }));
     }
-    mount.appendChild(status);
+    mount.appendChild(el("p", { class: "dmb-status", id: "dmb-status", "aria-live": "polite" }));
     refreshStatus();
   }
 
   async function refreshStatus() {
     const s = document.getElementById("dmb-status");
     const m = mode();
-    if (m === "own") {
-      if (s) s.textContent = lsGet(LS.key) ? "Own key mode. Session cost " + fmtUsd(state.totalCost) + "." : "Enter your OpenRouter key.";
+    const code = lsGet(LS.code);
+    if (m === "own" && !lsGet(LS.key)) { if (s) s.textContent = "Enter your OpenRouter key."; return; }
+    if (!code) {
+      if (s) s.textContent = m === "own"
+        ? "No access code saved: calls go straight to OpenRouter and will NOT be verified for grading. Session cost " + fmtUsd(state.totalCost) + "."
+        : "Enter the access code from Canvas.";
       return;
     }
-    if (!lsGet(LS.code)) { if (s) s.textContent = "Enter the access code from Canvas."; return; }
     try {
-      const r = await fetch(state.opts.apiBase + "/api/me", { headers: { Authorization: "Bearer " + lsGet(LS.code) } });
+      const r = await fetch(state.opts.apiBase + "/api/me", { headers: { Authorization: "Bearer " + code } });
       const j = await r.json();
       if (!r.ok) { state.me = null; if (s) s.textContent = j.message || "Access code problem."; return; }
       state.me = j;
       if (s) {
-        s.textContent = "Signed in as " + (j.name || j.student_id) + ". Remaining this term " + fmtUsd(j.remaining_term_usd) +
-          ". Session cost " + fmtUsd(state.totalCost) + "." + (j.paused ? " The service is paused by the instructor." : "");
+        s.textContent = "Signed in as " + (j.name || j.student_id) + ". " +
+          (m === "own" ? "Your own key pays for calls; your work is still verified."
+                       : "Remaining this term " + fmtUsd(j.remaining_term_usd) + "." + (j.paused ? " The class service is paused by the instructor." : "")) +
+          " Session cost " + fmtUsd(state.totalCost) + ".";
       }
     } catch (e) {
       if (s) s.textContent = "Could not reach the course service. Check your connection.";
@@ -193,20 +197,24 @@
     if (opts.temperature != null) body.temperature = opts.temperature;
     if (opts.max_tokens != null) body.max_tokens = opts.max_tokens;
 
-    let url, headers;
-    if (m === "class") {
-      const code = lsGet(LS.code);
-      if (!code) throw dmbError("no_code", "Enter the access code from Canvas first.");
+    let url, headers, direct = false;
+    const code = lsGet(LS.code);
+    const ownKey = lsGet(LS.key);
+    if (m === "own" && !ownKey) throw dmbError("no_key", "Enter your OpenRouter key first.");
+    if (m === "class" && !code) throw dmbError("no_code", "Enter the access code from Canvas first.");
+    if (code) {
+      // Through the course Worker: logged and signed in both modes.
       url = state.opts.apiBase + "/api/chat";
       headers = {
         "Content-Type": "application/json", Authorization: "Bearer " + code,
         "X-DMB-App": state.opts.appId, "X-DMB-Assignment": state.opts.assignmentId || "", "X-DMB-Version": state.opts.appVersion || ""
       };
+      if (m === "own") headers["X-OpenRouter-Key"] = ownKey;
     } else {
-      const key = lsGet(LS.key);
-      if (!key) throw dmbError("no_key", "Enter your OpenRouter key first.");
+      // Own key with no access code: straight to OpenRouter, not verified.
+      direct = true;
       url = OPENROUTER + "/chat/completions";
-      headers = { "Content-Type": "application/json", Authorization: "Bearer " + key, "X-Title": "CSCI E-96 course apps" };
+      headers = { "Content-Type": "application/json", Authorization: "Bearer " + ownKey, "X-Title": "CSCI E-96 course apps" };
       body.usage = { include: true };
     }
 
@@ -217,12 +225,12 @@
       let j = {};
       try { j = await res.json(); } catch (e) { j = {}; }
       let msg = j.message || (j.error && j.error.message) || ("Request failed (" + res.status + ").");
-      const code = j.error && typeof j.error === "string" ? j.error : "http_" + res.status;
+      const errCode = j.error && typeof j.error === "string" ? j.error : "http_" + res.status;
       const limitCodes = ["student_daily_cap", "student_term_cap", "class_daily_cap", "class_term_cap", "kill_switch"];
-      if (m === "class" && limitCodes.includes(code)) {
-        msg += " To keep working now, choose \"My own OpenRouter key\" under Connect and use your own key.";
+      if (m === "class" && limitCodes.includes(errCode)) {
+        msg += " To keep working now, choose \"My own OpenRouter key\" under Connect. Keep your access code saved so your work is still verified.";
       }
-      throw dmbError(code, msg);
+      throw dmbError(errCode, msg);
     }
 
     let text = "", usage = null, modelUsed = opts.model, finish = null, signed = null;
@@ -243,7 +251,7 @@
       });
     } else {
       const j = await res.json();
-      if (m === "class") {
+      if (!direct) {
         text = j.text || ""; usage = j.usage; modelUsed = j.model || modelUsed; finish = j.finish_reason; signed = j.dmb || null;
       } else {
         text = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || "";
@@ -274,7 +282,7 @@
       step: state.steps.length + 1,
       ts: new Date().toISOString(),
       label: opts.label || null,
-      key_mode: m,
+      key_mode: direct ? "own_unverified" : m,
       model: opts.model,
       model_used: modelUsed,
       params: { temperature: body.temperature ?? null, max_tokens: body.max_tokens ?? null, stream: stream },
