@@ -1,7 +1,7 @@
 <!-- AI assisted with Claude -->
-# LLM Dif (llmdif.com)
+# llmdif.com
 
-Compare AI models side by side on cost, speed and quality. Send one business task to 2 to 4 large language models, watch the answers stream in, follow up to see context costs grow, score the answers, price the choice at business scale, and download a submission file.
+Compare two AI models side by side: answers, speed, thinking tokens and cost. A follow-up shows how conversations grow (context window, KV cache), sliders scale the cost up, and students download a submission file.
 
 A project by [Ted Kwartler](https://tedkwartler.com/). Built on [SPA-foundation](https://github.com/kwartler/SPA-foundation). Used for the Session 3 homework in CSCI E-96 Data Mining for Business (Spring 2027).
 

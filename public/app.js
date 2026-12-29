@@ -1,346 +1,324 @@
 // AI assisted with Claude
-// LLM Dif: one task, 2 to 4 models, side by side. Built on the course kit (dmb-kit.js).
+// llmdif.com: one prompt, two models, side by side. Built on the course kit (dmb-kit.js).
+// Learning goals: (1) quality vs speed vs cost, including thinking tokens,
+// (2) conversations resend their history (context window, KV cache), (3) cost at scale.
 (function () {
   "use strict";
 
   const CFG = window.LLMDIF_CONFIG;
-  const STATE_KEY = "llmdif_state";
+  const STATE_KEY = "llmdif_state_v2";
+  const MAX_TOKENS = 8000; // room for thinking plus the answer
+  const SIDES = ["A", "B"];
   const CRITERIA = [
-    { id: "accuracy", label: "Accuracy" },
-    { id: "usefulness", label: "Useful for the business task" },
-    { id: "clarity", label: "Clarity and format" }
+    { id: "accuracy", name: "Accuracy", def: "Follows the prompt and gets the facts right. Nothing made up." },
+    { id: "usefulness", name: "Usefulness", def: "Could you use it as is, or with only light editing?" },
+    { id: "clarity", name: "Clarity", def: "Easy to read, with the right tone and length for the reader." }
   ];
 
   // Built-in tasks. All text is original sample content.
   const PRESETS = [
     {
-      id: "apology",
-      name: "Customer apology email",
+      id: "apology", name: "Customer apology email",
       system: "You are a customer service writer for an online home goods retailer. Be warm, specific and brief.",
-      user: "Write an email to a customer whose sofa order (order 48213) is three weeks late because of a supplier delay. Offer a 15% refund on the order or free white glove delivery when it ships. Keep it under 150 words."
+      user: "Write an email to a customer whose sofa order (order 48213) is three weeks late because of a supplier delay. Offer a 15% refund on the order or free white glove delivery when it ships. Keep it under 150 words.",
+      followup: "Now write a two sentence text message version for customers who chose SMS updates."
     },
     {
-      id: "summary",
-      name: "Executive summary of results",
+      id: "summary", name: "Executive summary of results",
       system: "You write concise summaries for senior executives.",
-      user: "Summarize these quarterly results for the CEO in three bullet points and one recommended action.\n\nRevenue was $41.2M, up 6% year over year but 3% below plan. Online sales grew 22% while store sales fell 4%. Gross margin slipped from 38.1% to 36.4%, mainly from higher shipping costs and promotions in the last six weeks. Customer acquisition cost rose 18%. Repeat purchase rate improved from 31% to 34%. Inventory is 12% above target, concentrated in outdoor furniture."
+      user: "Summarize these quarterly results for the CEO in three bullet points and one recommended action.\n\nRevenue was $41.2M, up 6% year over year but 3% below plan. Online sales grew 22% while store sales fell 4%. Gross margin slipped from 38.1% to 36.4%, mainly from higher shipping costs and promotions in the last six weeks. Customer acquisition cost rose 18%. Repeat purchase rate improved from 31% to 34%. Inventory is 12% above target, concentrated in outdoor furniture.",
+      followup: "The CEO asks: what is the single biggest risk in these numbers? Answer in two sentences."
     },
     {
-      id: "classify",
-      name: "Classify customer reviews (JSON)",
+      id: "classify", name: "Label customer reviews",
       system: "Return only valid JSON. No commentary.",
-      user: "Label each review as positive, negative or mixed, and give the main topic (product, delivery, price or service). Return a JSON array of objects with fields id, sentiment, topic.\n\n1. The lamp looks great but arrived with a cracked base.\n2. Fast shipping and the price beat every other site.\n3. Customer support never answered my two emails.\n4. Comfortable chair, exactly as pictured.\n5. Good quality but way too expensive for what it is.\n6. Delivery driver left it in the rain. Box was soaked.\n7. Returned it easily and got my refund in two days.\n8. Fabric started pilling after a month."
+      user: "Label each review as positive, negative or mixed, and give the main topic (product, delivery, price or service). Return a JSON array of objects with fields id, sentiment, topic.\n\n1. The lamp looks great but arrived with a cracked base.\n2. Fast shipping and the price beat every other site.\n3. Customer support never answered my two emails.\n4. Comfortable chair, exactly as pictured.\n5. Good quality but way too expensive for what it is.\n6. Delivery driver left it in the rain. Box was soaked.\n7. Returned it easily and got my refund in two days.\n8. Fabric started pilling after a month.",
+      followup: "Add a field suggested_reply with a one sentence reply for each negative or mixed review."
     },
     {
-      id: "explain",
-      name: "Explain a model to a manager",
-      system: "You explain analytics results to non-technical managers. Avoid jargon or define it in plain words.",
-      user: "A logistic regression predicting whether a bank customer accepts a credit card offer gave these odds ratios: prior_purchases 1.35, age_under_30 0.72, has_mortgage 1.18, email_opens_last_90d 1.09 (per open). Accuracy on the test set was 81% but only 9% of customers accept. Explain what this means for the marketing manager in under 200 words, including one caution about the accuracy number."
+      id: "explain", name: "Explain a model to a manager",
+      system: "You explain analytics results to non-technical managers in plain words.",
+      user: "A logistic regression predicting whether a bank customer accepts a credit card offer gave these odds ratios: prior_purchases 1.35, age_under_30 0.72, has_mortgage 1.18, email_opens_last_90d 1.09 (per open). Accuracy on the test set was 81% but only 9% of customers accept. Explain what this means for the marketing manager in under 200 words, including one caution about the accuracy number.",
+      followup: "The manager asks: so which customers should we send the offer to first? Answer in three bullets."
     },
-    { id: "custom", name: "Write my own", system: "", user: "" }
+    { id: "custom", name: "Write my own", system: "You are a helpful assistant.", user: "", followup: "" }
   ];
 
   const $ = (id) => document.getElementById(id);
-  let allModels = [];
-  let app = freshState();
+  let models = [];
+  let app = fresh();
 
-  function freshState() {
+  function fresh() {
+    const p = PRESETS[0];
     return {
-      presetId: "apology", system: PRESETS[0].system, user: PRESETS[0].user,
-      temperature: 0.7, max_tokens: 600, selected: [], columns: [], turns: 0,
-      scores: {}, callsPerDay: 5000, daysPerMonth: 30, recModel: "", recommendation: "", reflection: ""
+      presetId: p.id, user: p.user, followup: p.followup,
+      side: { A: { model: "", system: p.system, turns: [], error: "" }, B: { model: "", system: p.system, turns: [], error: "" } },
+      scores: { A: {}, B: {} }, volumeExp: 3, turnsPerConv: 1, kv: false, recModel: "", recommendation: "", reflection: ""
     };
   }
-
-  function saveState() {
-    try { localStorage.setItem(STATE_KEY, JSON.stringify(app)); } catch (e) { /* ignore */ }
-  }
-  function loadState() {
-    try {
-      const raw = localStorage.getItem(STATE_KEY);
-      if (raw) app = Object.assign(freshState(), JSON.parse(raw));
-    } catch (e) { app = freshState(); }
+  function save() { try { localStorage.setItem(STATE_KEY, JSON.stringify(app)); } catch (e) { /* ignore */ } }
+  function load() {
+    try { const raw = localStorage.getItem(STATE_KEY); if (raw) app = Object.assign(fresh(), JSON.parse(raw)); } catch (e) { app = fresh(); }
   }
 
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+  function info(id) { return models.find(m => m.id === id) || { id: id, label: id, in_per_m: 0, out_per_m: 0, context: 0 }; }
+  function sec(ms) { return ms == null ? "n/a" : (ms / 1000).toFixed(2) + " s"; }
+  function n(x) { return Number(x || 0).toLocaleString(); }
+  function money(x) {
+    const v = Number(x || 0);
+    if (v >= 100) return "$" + Math.round(v).toLocaleString();
+    if (v >= 1) return "$" + v.toFixed(2);
+    return "$" + v.toFixed(v < 0.01 ? 5 : 3);
   }
-  function estTokens(text) { return Math.ceil(String(text || "").length / 4); }
-  function fmtMs(ms) { return ms == null ? "n/a" : (ms >= 1000 ? (ms / 1000).toFixed(2) + " s" : ms + " ms"); }
-  function modelLabel(id) {
-    const m = allModels.find(x => x.id === id);
-    return m ? m.label : id;
-  }
+  function answerTokens(t) { return Math.max(0, (t.output_tokens || 0) - (t.reasoning_tokens || 0)); }
 
-  // ---------- setup UI ----------
-  function renderPresets() {
-    const sel = $("preset");
-    sel.innerHTML = "";
-    for (const p of PRESETS) {
-      const o = document.createElement("option");
-      o.value = p.id; o.textContent = p.name;
-      sel.appendChild(o);
+  // ---------- setup ----------
+  async function setup() {
+    try { models = await DMB.models(); } catch (e) { $("runErr").textContent = "Could not load the model list. Reload the page."; return; }
+    for (const s of SIDES) {
+      const sel = $("model" + s);
+      sel.innerHTML = models.map(m => '<option value="' + esc(m.id) + '">' + esc(m.label) + "</option>").join("");
+      if (!app.side[s].model || !models.some(m => m.id === app.side[s].model)) app.side[s].model = models[s === "A" ? 0 : 1].id;
+      sel.value = app.side[s].model;
+      sel.addEventListener("change", () => { app.side[s].model = sel.value; app.side[s].turns = []; app.side[s].error = ""; save(); render(); });
+      $("system" + s).value = app.side[s].system;
+      $("system" + s).addEventListener("input", () => { app.side[s].system = $("system" + s).value; save(); });
     }
-    sel.value = app.presetId;
-    $("system").value = app.system;
+    $("preset").innerHTML = PRESETS.map(p => '<option value="' + p.id + '">' + esc(p.name) + "</option>").join("");
+    $("preset").value = app.presetId;
     $("user").value = app.user;
-    $("temperature").value = app.temperature;
-    $("maxTokens").value = app.max_tokens;
-  }
-
-  async function renderPicker() {
-    const box = $("modelPicker");
-    try {
-      allModels = await DMB.models();
-    } catch (e) {
-      box.innerHTML = '<p class="dmb-error">Could not load the model list. Check your connection and reload.</p>';
-      return;
-    }
-    box.innerHTML = "";
-    for (const m of allModels) {
-      const id = "m_" + m.id.replace(/[^a-z0-9]/gi, "_");
-      const lab = document.createElement("label");
-      lab.setAttribute("for", id);
-      lab.innerHTML = '<input type="checkbox" id="' + id + '" value="' + esc(m.id) + '"> ' + esc(m.label) +
-        ' <span class="badge ' + (m.tier === "premium" ? "premium" : "class") + '">' + (m.tier === "premium" ? "premium" : "class") + '</span>' +
-        ' <span class="price">$' + m.in_per_m + ' / $' + m.out_per_m + ' per M</span>';
-      box.appendChild(lab);
-      const cb = lab.querySelector("input");
-      cb.checked = app.selected.includes(m.id);
-      cb.addEventListener("change", () => {
-        const picked = [...box.querySelectorAll("input:checked")].map(x => x.value);
-        if (picked.length > CFG.maxModels) {
-          cb.checked = false;
-          $("runErr").textContent = "Pick at most " + CFG.maxModels + " models.";
-          return;
-        }
-        $("runErr").textContent = "";
-        app.selected = picked;
-        saveState();
-      });
-    }
+    $("followup").value = app.followup;
   }
 
   // ---------- running ----------
-  function setBusy(b) {
-    $("run").disabled = b;
-    $("sendFollowup").disabled = b;
-  }
-
-  async function runFirst() {
-    $("runErr").textContent = "";
-    app.system = $("system").value.trim();
-    app.user = $("user").value.trim();
-    app.temperature = Number($("temperature").value);
-    app.max_tokens = Number($("maxTokens").value);
-    if (app.selected.length < 2) { $("runErr").textContent = "Pick at least 2 models to compare."; return; }
-    if (!app.user) { $("runErr").textContent = "Write a prompt first."; return; }
-    if (app.columns.length && !confirm("Run a new comparison? The current answers stay in your session log but the columns will reset.")) return;
-
-    const base = [];
-    if (app.system) base.push({ role: "system", content: app.system });
-    base.push({ role: "user", content: app.user });
-    app.columns = app.selected.map(id => ({ model: id, history: base.slice(), turns: [], error: "" }));
-    app.turns = 0;
-    app.scores = {};
-    await runTurn();
-  }
-
-  async function runFollowup() {
-    const msg = $("followup").value.trim();
-    if (!msg) return;
-    for (const c of app.columns) {
-      if (!c.error) c.history.push({ role: "user", content: msg });
+  function messagesFor(s, upToTurn) {
+    const side = app.side[s];
+    const msgs = [{ role: "system", content: side.system }, { role: "user", content: app.user }];
+    for (let i = 0; i < upToTurn; i++) {
+      const t = side.turns[i];
+      if (!t) break;
+      msgs.push({ role: "assistant", content: t.text });
+      if (i === 0) msgs.push({ role: "user", content: app.followup });
     }
-    $("followup").value = "";
-    await runTurn();
+    return msgs;
   }
 
-  async function runTurn() {
-    setBusy(true);
-    app.turns += 1;
-    const turnNo = app.turns;
-    showResults();
-    renderColumns();
-    const jobs = app.columns.map(async (c, idx) => {
-      if (c.error && turnNo > 1) return;
-      c.error = "";
-      const live = document.querySelector('[data-live="' + idx + '"]');
+  async function runTurn(turnIndex) {
+    $("runErr").textContent = "";
+    $("run").disabled = true; $("sendFollowup").disabled = true;
+    const jobs = SIDES.map(async (s) => {
+      const side = app.side[s];
+      if (turnIndex === 1 && !side.turns[0]) return;
+      side.error = "";
+      side.turns = side.turns.slice(0, turnIndex);
+      side.live = { reasoning: "", text: "" };
+      render();
       try {
         const r = await DMB.chat({
-          model: c.model,
-          messages: c.history.slice(),
-          temperature: app.temperature,
-          max_tokens: app.max_tokens,
-          stream: true,
-          label: modelLabel(c.model) + " turn " + turnNo,
-          onDelta: (piece, all) => { if (live) live.textContent = all; }
+          model: side.model, messages: messagesFor(s, turnIndex), max_tokens: MAX_TOKENS, stream: true,
+          label: "Model " + s + " turn " + (turnIndex + 1),
+          onReasoning: (piece, all) => { side.live.reasoning = all; renderAnswer(s); },
+          onDelta: (piece, all) => { side.live.text = all; renderAnswer(s); }
         });
-        c.history.push({ role: "assistant", content: r.text });
-        c.turns.push({
-          turn: turnNo, text: r.text, ttft_ms: r.ttft_ms, total_ms: r.total_ms,
+        side.turns[turnIndex] = {
+          text: r.text, reasoning: r.reasoning_text || "", ttft_ms: r.ttft_ms, total_ms: r.total_ms,
           input_tokens: r.usage.input_tokens, output_tokens: r.usage.output_tokens,
-          cost_usd: r.usage.cost_usd, cost_estimated: r.usage.cost_estimated,
-          est_input_tokens: estTokens(c.history.slice(0, -1).map(m => m.content).join("\n")),
-          est_output_tokens: estTokens(r.text), verified: r.verified, model_used: r.model_used
-        });
+          reasoning_tokens: r.usage.reasoning_tokens, cached_tokens: r.usage.cached_tokens,
+          cost_usd: r.usage.cost_usd, finish_reason: r.finish_reason
+        };
+        if (!r.text && r.finish_reason === "length") side.error = "This model used its whole output limit thinking and never wrote an answer. That is a lesson in itself: thinking tokens cost money and time.";
       } catch (e) {
-        c.error = e.message;
-        c.history.pop(); // drop the unanswered user message for this column
+        side.error = e.message;
       }
-      saveState();
-      renderColumns();
-      renderTables();
+      side.live = null;
+      save();
+      render();
     });
     await Promise.allSettled(jobs);
-    setBusy(false);
-    saveState();
-    renderAll();
+    $("run").disabled = false; $("sendFollowup").disabled = false;
+    render();
+  }
+
+  function runFirst() {
+    app.user = $("user").value.trim();
+    if (!app.user) { $("runErr").textContent = "Write a prompt first."; return; }
+    for (const s of SIDES) { app.side[s].turns = []; app.side[s].error = ""; }
+    app.scores = { A: {}, B: {} };
+    save();
+    runTurn(0);
+  }
+
+  function runFollowup() {
+    app.followup = $("followup").value.trim();
+    if (!app.followup) return;
+    save();
+    runTurn(1);
   }
 
   // ---------- rendering ----------
-  function showResults() {
-    for (const id of ["resultsCard", "scoreCard", "scaleCard", "submitCard"]) $(id).hidden = app.columns.length === 0;
+  function renderAnswer(s) {
+    const side = app.side[s];
+    const box = $("out" + s);
+    $("name" + s).textContent = "Model " + s + " · " + info(side.model).label;
+    const blocks = [];
+    const turns = side.turns.slice();
+    const showTurn = (i, t, live) => {
+      blocks.push('<div class="who">' + (i === 0 ? "Answer" : "Answer to follow-up") + "</div>");
+      const thinking = live ? live.reasoning : t.reasoning;
+      if (thinking) blocks.push('<details class="thinking"' + (live && !live.text ? " open" : "") + '><summary>Thinking' + (t && t.reasoning_tokens ? " (" + n(t.reasoning_tokens) + " tokens)" : "...") + "</summary><div>" + esc(thinking) + "</div></details>");
+      else if (t && t.reasoning_tokens) blocks.push('<details class="thinking"><summary>Thinking (' + n(t.reasoning_tokens) + " tokens, hidden by the provider)</summary><div>This model thought before answering but does not show its thinking. You still pay for it.</div></details>");
+      blocks.push("<div>" + esc(live ? (live.text || (live.reasoning ? "" : "...")) : t.text) + "</div>");
+    };
+    turns.forEach((t, i) => { if (t) showTurn(i, t, null); });
+    if (side.live) showTurn(turns.length, null, side.live);
+    if (side.error) blocks.push('<p class="err">' + esc(side.error) + "</p>");
+    box.className = "out" + (blocks.length ? "" : " empty");
+    box.innerHTML = blocks.length ? blocks.join("") : "No response yet";
   }
 
-  function renderColumns() {
-    const box = $("columns");
-    box.innerHTML = "";
-    app.columns.forEach((c, idx) => {
-      const last = c.turns[c.turns.length - 1];
-      const total = c.turns.reduce((a, t) => a + Number(t.cost_usd || 0), 0);
-      const col = document.createElement("div");
-      col.className = "col";
-      let body = "";
-      // Show the conversation: user turns and model answers.
-      const msgs = c.history.filter(m => m.role !== "system");
-      for (const m of msgs) {
-        body += '<div class="turn"><div class="who">' + (m.role === "user" ? "You" : "Model") + "</div>" + esc(m.content) + "</div>";
-      }
-      const pending = c.history.length && c.history[c.history.length - 1].role === "user" && !c.error;
-      if (pending) body += '<div class="turn"><div class="who">Model</div><span data-live="' + idx + '">...</span></div>';
-      col.innerHTML =
-        '<div class="col-head"><strong>' + esc(modelLabel(c.model)) + '</strong>' +
-        '<div class="col-stats">' + (last ? ("first token " + fmtMs(last.ttft_ms) + " · total " + fmtMs(last.total_ms) +
-          " · " + last.input_tokens + " in / " + last.output_tokens + " out · " + DMB.fmtUsd(last.cost_usd)) : "waiting") +
-        "<br>conversation cost " + DMB.fmtUsd(total) + "</div></div>" +
-        '<div class="col-body">' + body + "</div>" +
-        (c.error ? '<div class="col-err">' + esc(c.error) + "</div>" : "");
-      box.appendChild(col);
-    });
-  }
-
-  function avg(arr) { return arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0; }
-
-  function renderTables() {
-    // Metrics: first turn plus session averages.
-    let h = "<tr><th>Model</th><th class='num'>First token</th><th class='num'>Total time</th><th class='num'>Output tokens/s</th>" +
-      "<th class='num'>Input tokens</th><th class='num'>Output tokens</th><th class='num'>Cost (turn 1)</th><th class='num'>Cost (all turns)</th></tr>";
-    const costs = app.columns.map(c => c.turns[0] ? Number(c.turns[0].cost_usd || 0) : Infinity);
-    const minCost = Math.min.apply(null, costs);
-    const times = app.columns.map(c => c.turns[0] ? c.turns[0].total_ms : Infinity);
-    const minTime = Math.min.apply(null, times);
-    for (const c of app.columns) {
-      const t = c.turns[0];
-      if (!t) { h += "<tr><td>" + esc(modelLabel(c.model)) + "</td><td colspan='7'>" + esc(c.error || "no answer yet") + "</td></tr>"; continue; }
-      const gen = Math.max(1, t.total_ms - (t.ttft_ms || 0));
-      const tps = t.output_tokens ? (t.output_tokens / (gen / 1000)).toFixed(1) : "n/a";
-      const all = c.turns.reduce((a, x) => a + Number(x.cost_usd || 0), 0);
-      h += "<tr><td>" + esc(modelLabel(c.model)) + "</td><td class='num'>" + fmtMs(t.ttft_ms) + "</td>" +
-        "<td class='num" + (t.total_ms === minTime ? " best" : "") + "'>" + fmtMs(t.total_ms) + "</td><td class='num'>" + tps + "</td>" +
-        "<td class='num'>" + t.input_tokens + "</td><td class='num'>" + t.output_tokens + "</td>" +
-        "<td class='num" + (Number(t.cost_usd) === minCost ? " best" : "") + "'>" + DMB.fmtUsd(t.cost_usd) + (t.cost_estimated ? "*" : "") + "</td>" +
-        "<td class='num'>" + DMB.fmtUsd(all) + "</td></tr>";
+  function renderMetrics() {
+    const a = app.side.A.turns[0], b = app.side.B.turns[0];
+    $("metricsCard").hidden = !(a || b);
+    if (!(a || b)) return;
+    const rows = [
+      ["Time to first token", t => t.ttft_ms, sec, "low"],
+      ["Total time", t => t.total_ms, sec, "low"],
+      ["Input tokens", t => t.input_tokens, n, null],
+      ["Thinking tokens", t => t.reasoning_tokens, n, null],
+      ["Answer tokens", t => answerTokens(t), n, null],
+      ["Cost", t => t.cost_usd, money, "low"]
+    ];
+    let h = "<tr><th></th><th class='num'>" + esc(info(app.side.A.model).label) + "</th><th class='num'>" + esc(info(app.side.B.model).label) + "</th></tr>";
+    for (const [label, get, fmt, better] of rows) {
+      const va = a ? get(a) : null, vb = b ? get(b) : null;
+      const bestA = better && a && b && va < vb, bestB = better && a && b && vb < va;
+      h += "<tr><td>" + label + "</td><td class='num" + (bestA ? " best" : "") + "'>" + (a ? fmt(va) : "-") +
+        "</td><td class='num" + (bestB ? " best" : "") + "'>" + (b ? fmt(vb) : "-") + "</td></tr>";
     }
     $("metrics").innerHTML = h;
+  }
 
-    // Context growth.
-    const maxTurns = Math.max(0, ...app.columns.map(c => c.turns.length));
-    const maxIn = Math.max(1, ...app.columns.flatMap(c => c.turns.map(t => t.input_tokens || 0)));
-    let g = "<tr><th>Turn</th>" + app.columns.map(c => "<th>" + esc(modelLabel(c.model)) + "</th>").join("") + "</tr>";
-    for (let i = 0; i < maxTurns; i++) {
-      g += "<tr><td>" + (i + 1) + "</td>";
-      for (const c of app.columns) {
-        const t = c.turns[i];
-        if (!t) { g += "<td></td>"; continue; }
-        const w = Math.round(120 * (t.input_tokens || 0) / maxIn);
-        g += "<td class='num'><span class='bar' style='width:" + w + "px'></span>" + t.input_tokens + "</td>";
+  function renderStack() {
+    const any = app.side.A.turns[0] || app.side.B.turns[0];
+    $("turnCard").hidden = !any;
+    if (!any) return;
+    // Bars for each model: turn 1 = prompt + thinking + answer; turn 2 = resent history + follow-up + thinking + answer.
+    const data = SIDES.map(s => {
+      const t1 = app.side[s].turns[0], t2 = app.side[s].turns[1];
+      if (!t1) return null;
+      const prompt = t1.input_tokens, ans1 = answerTokens(t1), think1 = t1.reasoning_tokens || 0;
+      const rows = [{ label: "Turn 1", segs: [["prompt", prompt], ["think", think1], ["ans1", ans1]] }];
+      if (t2) {
+        const follow = Math.max(0, t2.input_tokens - prompt - ans1);
+        rows.push({ label: "Turn 2", segs: [["prompt", prompt], ["ans1", ans1], ["follow", follow], ["think", t2.reasoning_tokens || 0], ["ans2", answerTokens(t2)]], input: t2.input_tokens, cached: t2.cached_tokens });
       }
-      g += "</tr>";
+      return { s: s, name: info(app.side[s].model).label, ctx: info(app.side[s].model).context, rows: rows };
+    }).filter(Boolean);
+    const max = Math.max(1, ...data.flatMap(d => d.rows.map(r => r.segs.reduce((a, x) => a + x[1], 0))));
+    const names = { prompt: "Your prompt (with system prompt)", ans1: "First answer", follow: "Follow-up", ans2: "Second answer", think: "Thinking" };
+    let h = '<div class="legend">' + ["prompt", "ans1", "follow", "ans2", "think"].map(k => '<span><i class="seg ' + k + '"></i>' + names[k] + "</span>").join("") + "</div>";
+    for (const d of data) {
+      h += '<div><div class="model">' + esc(d.name) + "</div>";
+      for (const r of d.rows) {
+        const tot = r.segs.reduce((a, x) => a + x[1], 0);
+        h += '<div class="row"><span class="lab">' + r.label + '</span><div class="bar">' +
+          r.segs.filter(x => x[1] > 0).map(x => '<span class="seg ' + x[0] + '" style="width:' + (100 * x[1] / max).toFixed(2) + '%" title="' + names[x[0]] + ": " + n(x[1]) + ' tokens"></span>').join("") +
+          '</div><span class="tot">' + n(tot) + " tok</span></div>";
+      }
+      h += "</div>";
     }
-    $("growth").innerHTML = g;
-
-    // Estimated vs billed.
-    let e = "<tr><th>Model</th><th class='num'>Est. input</th><th class='num'>Billed input</th><th class='num'>Est. output</th><th class='num'>Billed output</th><th class='num'>Billed / est. (output)</th></tr>";
-    for (const c of app.columns) {
-      const t = c.turns[0];
-      if (!t) continue;
-      const ratio = t.est_output_tokens ? (t.output_tokens / t.est_output_tokens).toFixed(2) : "n/a";
-      e += "<tr><td>" + esc(modelLabel(c.model)) + "</td><td class='num'>" + t.est_input_tokens + "</td><td class='num'>" + t.input_tokens +
-        "</td><td class='num'>" + t.est_output_tokens + "</td><td class='num'>" + t.output_tokens + "</td><td class='num'>" + ratio + "</td></tr>";
+    $("stack").innerHTML = h;
+    const withT2 = data.filter(d => d.rows[1]);
+    let note = "Turn 2 resends your prompt and the first answer, because the model has no memory between requests. Thinking is billed once and not resent.";
+    for (const d of withT2) {
+      const used = d.rows[1].input, pct = d.ctx ? 100 * used / d.ctx : 0;
+      note += " " + d.name + ": " + n(used) + " input tokens, " + (pct < 0.01 ? "under 0.01" : pct.toFixed(2)) + "% of its " + n(d.ctx) + " token context window" +
+        (d.rows[1].cached ? ", " + n(d.rows[1].cached) + " from KV cache." : ".");
     }
-    $("estimate").innerHTML = e;
-    renderScale();
+    if (withT2.length) note += " A KV cache reuses the repeated start of a conversation, often at a discount, but it still fills the context window.";
+    $("stackNote").textContent = note;
   }
 
   function renderRubric() {
-    let h = "<tr><th>Model</th>" + CRITERIA.map(k => "<th>" + k.label + "</th>").join("") + "<th>Notes</th></tr>";
-    for (const c of app.columns) {
-      const s = app.scores[c.model] || {};
-      h += "<tr><td>" + esc(modelLabel(c.model)) + "</td>";
-      for (const k of CRITERIA) {
-        h += "<td><select data-model='" + esc(c.model) + "' data-k='" + k.id + "' aria-label='" + k.label + " for " + esc(modelLabel(c.model)) + "'>" +
-          "<option value=''>-</option>" + [1, 2, 3, 4, 5].map(n => "<option" + (Number(s[k.id]) === n ? " selected" : "") + ">" + n + "</option>").join("") +
-          "</select></td>";
+    const ready = app.side.A.turns[0] && app.side.B.turns[0];
+    $("scoreCard").hidden = !ready;
+    if (!ready) return;
+    let h = '<div class="head">Criterion</div><div class="head">' + esc(info(app.side.A.model).label) + '</div><div class="head">' + esc(info(app.side.B.model).label) + "</div>";
+    for (const c of CRITERIA) {
+      h += '<div class="crit"><strong>' + c.name + "</strong><span>" + c.def + "</span></div>";
+      for (const s of SIDES) {
+        const v = app.scores[s][c.id] || 3;
+        h += '<div class="slider"><input type="range" min="1" max="5" step="1" value="' + v + '" data-s="' + s + '" data-c="' + c.id + '" aria-label="' + c.name + " for model " + s + '"><output>' + v + "</output></div>";
       }
-      h += "<td><input type='text' data-model='" + esc(c.model) + "' data-k='notes' value='" + esc(s.notes || "") + "' aria-label='Notes for " + esc(modelLabel(c.model)) + "'></td></tr>";
     }
     $("rubric").innerHTML = h;
-    $("rubric").querySelectorAll("select, input").forEach(el => {
-      el.addEventListener("change", () => {
-        const m = el.getAttribute("data-model"), k = el.getAttribute("data-k");
-        app.scores[m] = app.scores[m] || {};
-        app.scores[m][k] = k === "notes" ? el.value : (el.value ? Number(el.value) : null);
-        saveState();
-      });
+    $("rubric").querySelectorAll("input").forEach(el => {
+      const write = () => {
+        app.scores[el.dataset.s][el.dataset.c] = Number(el.value);
+        el.nextElementSibling.textContent = el.value;
+        save();
+      };
+      el.addEventListener("input", write);
+      if (!app.scores[el.dataset.s][el.dataset.c]) app.scores[el.dataset.s][el.dataset.c] = Number(el.value);
     });
+    save();
+  }
+
+  // Cost of one conversation with T turns, from this session's measured tokens and list prices.
+  function conversationCost(s, T, kv) {
+    const side = app.side[s], t1 = side.turns[0], t2 = side.turns[1];
+    if (!t1) return null;
+    const m = info(side.model);
+    const prompt = t1.input_tokens, out = t1.output_tokens, ans = answerTokens(t1);
+    const follow = t2 ? Math.max(1, t2.input_tokens - prompt - ans) : Math.ceil((app.followup || app.user).length / 4);
+    let inTok = 0, inCost = 0, outCost = 0;
+    for (let t = 1; t <= T; t++) {
+      const fresh = t === 1 ? prompt : follow;
+      const prior = t === 1 ? 0 : prompt + (t - 1) * ans + (t - 2) * follow;
+      inTok += fresh + prior;
+      inCost += (fresh * m.in_per_m + prior * m.in_per_m * (kv ? 0.1 : 1)) / 1e6;
+      outCost += out * m.out_per_m / 1e6;
+    }
+    return { inTok: inTok, outTok: out * T, inCost: inCost, outCost: outCost, total: inCost + outCost };
   }
 
   function renderScale() {
-    app.callsPerDay = Number($("callsPerDay").value) || 0;
-    app.daysPerMonth = Number($("daysPerMonth").value) || 0;
-    let h = "<tr><th>Model</th><th class='num'>Avg cost per call</th><th class='num'>Avg time per call</th><th class='num'>Cost per day</th><th class='num'>Cost per month</th></tr>";
-    const rows = [];
-    for (const c of app.columns) {
-      if (!c.turns.length) continue;
-      const ac = avg(c.turns.map(t => Number(t.cost_usd || 0)));
-      const at = avg(c.turns.map(t => t.total_ms || 0));
-      rows.push({ model: c.model, ac: ac, at: at, day: ac * app.callsPerDay, month: ac * app.callsPerDay * app.daysPerMonth });
-    }
-    const minMonth = Math.min.apply(null, rows.map(r => r.month));
-    for (const r of rows) {
-      h += "<tr><td>" + esc(modelLabel(r.model)) + "</td><td class='num'>" + DMB.fmtUsd(r.ac) + "</td><td class='num'>" + fmtMs(Math.round(r.at)) +
-        "</td><td class='num'>$" + r.day.toFixed(2) + "</td><td class='num" + (r.month === minMonth ? " best" : "") + "'>$" +
-        r.month.toLocaleString(undefined, { maximumFractionDigits: 0 }) + "</td></tr>";
-    }
-    $("scale").innerHTML = h;
-    app.scaleRows = rows;
+    const ready = app.side.A.turns[0] || app.side.B.turns[0];
+    $("scaleCard").hidden = !ready;
+    if (!ready) return;
+    const vol = Math.round(Math.pow(10, app.volumeExp));
+    $("volumeVal").textContent = vol.toLocaleString();
+    $("turnsVal").textContent = app.turnsPerConv;
+    const rows = SIDES.map(s => {
+      const c = conversationCost(s, app.turnsPerConv, app.kv);
+      return c ? { s: s, name: info(app.side[s].model).label, c: c, total: c.total * vol } : null;
+    }).filter(Boolean);
+    const max = Math.max(1e-12, ...rows.map(r => r.total));
+    $("scale").innerHTML = rows.map(r =>
+      '<div class="scale-model"><div class="name">' + esc(r.name) + '</div><div class="big">' + money(r.total) + '</div>' +
+      '<div class="sub">input ' + money(r.c.inCost * vol) + " · output " + money(r.c.outCost * vol) + " · " + n(r.c.inTok + r.c.outTok) + " tokens per conversation</div>" +
+      '<div class="scale-bar" style="width:' + Math.max(2, 100 * r.total / max).toFixed(1) + '%"></div></div>'
+    ).join("") + '<p class="dmb-status">Uses each model\'s list price and the tokens measured above.</p>';
   }
 
-  function renderRecommend() {
-    const sel = $("recModel");
-    sel.innerHTML = "<option value=''>Choose a model</option>" +
-      app.columns.map(c => "<option value='" + esc(c.model) + "'" + (app.recModel === c.model ? " selected" : "") + ">" + esc(modelLabel(c.model)) + "</option>").join("");
+  function renderSubmit() {
+    const ready = app.side.A.turns[0] || app.side.B.turns[0];
+    $("submitCard").hidden = !ready;
+    if (!ready) return;
+    $("recModel").innerHTML = "<option value=''>Choose</option>" + SIDES.map(s =>
+      "<option value='" + s + "'" + (app.recModel === s ? " selected" : "") + ">Model " + s + ": " + esc(info(app.side[s].model).label) + "</option>").join("");
     $("recommendation").value = app.recommendation || "";
     $("reflection").value = app.reflection || "";
   }
 
-  function renderAll() {
-    showResults();
-    renderColumns();
-    renderTables();
+  function render() {
+    for (const s of SIDES) renderAnswer(s);
+    renderMetrics();
+    renderStack();
     renderRubric();
-    renderRecommend();
+    renderScale();
+    renderSubmit();
   }
 
   // ---------- export ----------
@@ -348,26 +326,18 @@
     app.recModel = $("recModel").value;
     app.recommendation = $("recommendation").value;
     app.reflection = $("reflection").value;
-    saveState();
-    const missing = [];
-    if (!app.columns.some(c => c.turns.length)) missing.push("run at least one comparison");
-    if (!app.recModel) missing.push("choose a recommended model");
-    if (!app.recommendation.trim()) missing.push("write a recommendation");
-    if (missing.length && !confirm("Before submitting you may want to: " + missing.join(", ") + ". Download anyway?")) return;
+    save();
+    if ((!app.recModel || !app.recommendation.trim()) && !confirm("You have not chosen a model or written why. Download anyway?")) return;
     await DMB.exportBundle({
       reflection: app.reflection,
       artifacts: {
-        task: { preset: app.presetId, system: app.system, prompt: app.user, temperature: app.temperature, max_tokens: app.max_tokens },
-        models_compared: app.columns.map(c => c.model),
-        per_model: app.columns.map(c => ({
-          model: c.model,
-          turns: c.turns.map(t => ({ turn: t.turn, ttft_ms: t.ttft_ms, total_ms: t.total_ms, input_tokens: t.input_tokens,
-            output_tokens: t.output_tokens, cost_usd: t.cost_usd, est_input_tokens: t.est_input_tokens, est_output_tokens: t.est_output_tokens })),
-          error: c.error || null
-        })),
+        task: { preset: app.presetId, prompt: app.user, followup: app.followup },
+        models: SIDES.map(s => ({ side: s, model: app.side[s].model, system_prompt: app.side[s].system, turns: app.side[s].turns.map(t => t && {
+          ttft_ms: t.ttft_ms, total_ms: t.total_ms, input_tokens: t.input_tokens, reasoning_tokens: t.reasoning_tokens,
+          answer_tokens: answerTokens(t), cached_tokens: t.cached_tokens, cost_usd: t.cost_usd }), error: app.side[s].error || null })),
         scores: app.scores,
-        scale: { calls_per_day: app.callsPerDay, days_per_month: app.daysPerMonth, rows: app.scaleRows || [] },
-        recommended_model: app.recModel,
+        scale: { conversations: Math.round(Math.pow(10, app.volumeExp)), turns_per_conversation: app.turnsPerConv, kv_cache: app.kv },
+        recommended: app.recModel ? { side: app.recModel, model: app.side[app.recModel].model } : null,
         recommendation: app.recommendation
       }
     });
@@ -377,38 +347,37 @@
   function wire() {
     $("preset").addEventListener("change", () => {
       const p = PRESETS.find(x => x.id === $("preset").value);
-      app.presetId = p.id;
-      app.system = p.system; app.user = p.user;
-      $("system").value = p.system; $("user").value = p.user;
-      saveState();
+      app.presetId = p.id; app.user = p.user; app.followup = p.followup;
+      for (const s of SIDES) { app.side[s].system = p.system; $("system" + s).value = p.system; }
+      $("user").value = p.user; $("followup").value = p.followup;
+      save();
     });
-    for (const id of ["system", "user"]) $(id).addEventListener("input", () => { app[id] = $(id).value; saveState(); });
+    $("user").addEventListener("input", () => { app.user = $("user").value; save(); });
+    $("followup").addEventListener("input", () => { app.followup = $("followup").value; save(); });
     $("run").addEventListener("click", runFirst);
     $("sendFollowup").addEventListener("click", runFollowup);
-    for (const id of ["callsPerDay", "daysPerMonth"]) $(id).addEventListener("input", () => { renderScale(); saveState(); });
-    for (const id of ["recommendation", "reflection"]) $(id).addEventListener("input", () => { app[id] = $(id).value; saveState(); });
-    $("recModel").addEventListener("change", () => { app.recModel = $("recModel").value; saveState(); });
+    $("volume").addEventListener("input", () => { app.volumeExp = Number($("volume").value); save(); renderScale(); });
+    $("turns").addEventListener("input", () => { app.turnsPerConv = Number($("turns").value); save(); renderScale(); });
+    $("kv").addEventListener("change", () => { app.kv = $("kv").checked; save(); renderScale(); });
+    for (const id of ["recommendation", "reflection"]) $(id).addEventListener("input", () => { app[id] = $(id).value; save(); });
+    $("recModel").addEventListener("change", () => { app.recModel = $("recModel").value; save(); });
     $("export").addEventListener("click", doExport);
     $("reset").addEventListener("click", () => {
-      if (!confirm("Start over? This clears your answers, scores and session log from this browser. Download your submission first.")) return;
+      if (!confirm("Start over? This clears your answers and ratings from this browser. Download your submission first.")) return;
       try { localStorage.removeItem(STATE_KEY); } catch (e) { /* ignore */ }
       DMB.newSession();
-      app = freshState();
-      renderPresets();
-      renderPicker();
-      renderAll();
+      app = fresh();
+      setup().then(render);
     });
   }
 
   async function start() {
     DMB.init({ appId: CFG.appId, assignmentId: CFG.assignmentId, appVersion: CFG.appVersion, apiBase: CFG.apiBase });
-    loadState();
-    renderPresets();
-    $("callsPerDay").value = app.callsPerDay;
-    $("daysPerMonth").value = app.daysPerMonth;
+    load();
+    $("volume").value = app.volumeExp; $("turns").value = app.turnsPerConv; $("kv").checked = app.kv;
     wire();
-    await renderPicker();
-    renderAll();
+    await setup();
+    render();
   }
 
   start();

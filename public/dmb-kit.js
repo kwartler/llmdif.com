@@ -106,8 +106,8 @@
     mount.innerHTML = "";
     const m = mode();
     const modeSel = el("select", { id: "dmb-mode", "aria-label": "Who pays for the AI calls" }, [
-      el("option", { value: "class", text: "Class access code (course pays)" }),
-      el("option", { value: "own", text: "My own OpenRouter key (I pay)" })
+      el("option", { value: "class", text: "Class access code" }),
+      el("option", { value: "own", text: "My own OpenRouter key" })
     ]);
     modeSel.value = m;
     modeSel.addEventListener("change", () => { lsSet(LS.mode, modeSel.value); renderAccess(); });
@@ -233,13 +233,20 @@
       throw dmbError(errCode, msg);
     }
 
-    let text = "", usage = null, modelUsed = opts.model, finish = null, signed = null;
+    let text = "", reasoning = "", usage = null, modelUsed = opts.model, finish = null, signed = null, streamErr = "";
     if (stream) {
       await readSSE(res, (ev, data) => {
         let j;
         try { j = JSON.parse(data); } catch (e) { return; }
         if (ev === "dmb_usage") { signed = j; return; }
+        if (j.error) { streamErr = (j.error.message || "The model stopped with an error."); return; }
         const ch = j.choices && j.choices[0];
+        const r = ch && ch.delta && (ch.delta.reasoning || ch.delta.reasoning_content);
+        if (typeof r === "string" && r.length) {
+          if (ttft === null) ttft = Math.round(performance.now() - t0);
+          reasoning += r;
+          if (opts.onReasoning) opts.onReasoning(r, reasoning);
+        }
         if (ch && ch.delta && typeof ch.delta.content === "string" && ch.delta.content.length) {
           if (ttft === null) ttft = Math.round(performance.now() - t0);
           text += ch.delta.content;
@@ -260,6 +267,7 @@
       ttft = Math.round(performance.now() - t0);
     }
     const totalMs = Math.round(performance.now() - t0);
+    if (streamErr && !text) throw dmbError("stream_error", "This model's provider returned an error. " + streamErr + " Try again, or pick another model.");
     const u = usage || {};
     const rec = signed && signed.record ? signed.record : null;
     const out = {
@@ -272,8 +280,11 @@
         input_tokens: rec ? rec.input_tokens : Number(u.prompt_tokens || 0),
         output_tokens: rec ? rec.output_tokens : Number(u.completion_tokens || 0),
         cost_usd: rec ? rec.cost_usd : (u.cost != null ? Number(u.cost) : null),
-        cost_estimated: rec ? rec.cost_estimated : (u.cost == null ? 1 : 0)
+        cost_estimated: rec ? rec.cost_estimated : (u.cost == null ? 1 : 0),
+        reasoning_tokens: rec ? Number(rec.reasoning_tokens || 0) : Number((u.completion_tokens_details && u.completion_tokens_details.reasoning_tokens) || 0),
+        cached_tokens: rec ? Number(rec.cached_tokens || 0) : Number((u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || 0)
       },
+      reasoning_text: reasoning,
       verified: !!(signed && signed.sig)
     };
 
@@ -289,6 +300,7 @@
       messages: messages,
       messages_json: JSON.stringify(messages), // exact string the Worker hashed
       response_text: text,
+      reasoning_text: reasoning || null,
       finish_reason: finish,
       ttft_ms: ttft,
       total_ms: totalMs,

@@ -4,6 +4,5 @@ window.LLMDIF_CONFIG = {
   apiBase: "https://dmb-course-api.ted-labs.workers.dev",
   appId: "model-comparison",
   assignmentId: "s3-model-comparison",
-  appVersion: "1.0.0",
-  maxModels: 4
+  appVersion: "2.0.0"
 };
