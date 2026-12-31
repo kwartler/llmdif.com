@@ -35,7 +35,7 @@
         "author": { "@id": "https://tedkwartler.com/#ted" },
         "creator": { "@id": "https://tedkwartler.com/#ted" }
       },
-      { "@type": "Person", "@id": "https://tedkwartler.com/#ted", "name": "Ted Kwartler", "url": "https://tedkwartler.com/", "jobTitle": "Data scientist and executive", "knowsAbout": ["Data science", "Machine learning", "Generative AI", "Text mining", "R programming", "Analytics leadership"] },
+      { "@type": "Person", "@id": "https://tedkwartler.com/#ted", "name": "Ted Kwartler", "url": "https://tedkwartler.com/", "jobTitle": "Data scientist and executive", "affiliation": { "@type": "CollegeOrUniversity", "name": "Harvard Extension School" }, "knowsAbout": ["Data science", "Machine learning", "Generative AI", "Text mining", "R programming", "Analytics leadership"] },
       {
         "@type": "FAQPage",
         "mainEntity": [
@@ -166,7 +166,7 @@
       <h2>About llmdif.com</h2>
       <p>llmdif.com sends one prompt to two large language models and puts the results side by side: the answers, how long each took, how many tokens each read, thought and wrote, and what it cost. It makes a pricing table tangible. A model that costs ten times more per token is rarely ten times better at a routine business task, and a fast, inexpensive model is often the right choice when a task runs thousands of times a day.</p>
       <p>A follow-up message shows how conversations grow. The model keeps no memory between requests, so every turn resends the whole conversation, and input tokens and cost climb with each turn. Everything sent has to fit in the model's context window, and KV caching can make the repeated part cheaper. Sliders then scale one conversation up to a million, so model choice becomes a business decision about quality, speed and budget.</p>
-      <p>llmdif.com is built by <a href="https://tedkwartler.com/" target="_blank" rel="noopener">Ted Kwartler</a>, a data scientist and executive who has spent more than fifteen years applying R, text mining and machine learning to business problems, and who teaches data mining and generative AI to graduate students and executives.</p>
+      <p>llmdif.com is built by <a href="https://tedkwartler.com/" target="_blank" rel="noopener">Ted Kwartler</a>, a data scientist, executive and Harvard Extension School instructor who has spent more than fifteen years applying R, text mining and machine learning to business problems, and who teaches data mining and generative AI to graduate students and executives.</p>
       <h2>FAQ</h2>
       <details><summary>Why do conversations get more expensive with every turn?</summary><p>A language model keeps no memory between requests. To continue a conversation, the app sends the whole history again: your first prompt, the model's answer and your new message. Each turn therefore has more input tokens than the last, and you pay for them again.</p></details>
       <details><summary>What is a context window?</summary><p>The context window is the most tokens a model can read in one request, counting the whole conversation sent so far. When a long conversation reaches it, older parts must be dropped or summarized.</p></details>
