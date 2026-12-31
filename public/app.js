@@ -325,7 +325,16 @@
     app.recommendation = $("recommendation").value;
     app.reflection = $("reflection").value;
     save();
-    if ((!app.recModel || !app.recommendation.trim()) && !(await DMB.confirmModal("Download anyway?", "You have not chosen a model or written why yet.", "Download"))) return;
+    $("exportErr").textContent = "";
+    const missing = [];
+    const sentences = (t) => t.split(/[.!?]+(?:\s|$)/).filter(x => x.trim().split(/\s+/).length >= 3).length;
+    if (!SIDES.every(s => app.side[s].turns[0])) missing.push("run the prompt on both models");
+    if (app.followup && !SIDES.every(s => app.side[s].turns[1])) missing.push("send the follow-up to both models");
+    if (!app.recModel) missing.push("choose the model you would use");
+    if (sentences(app.recommendation) < 2) missing.push("explain your choice in at least two sentences");
+    if (!/\d/.test(app.recommendation)) missing.push("cite at least one measured number (cost, tokens or seconds) in your reason");
+    if (sentences(app.reflection) < 3) missing.push("write a longer reflection (at least three sentences)");
+    if (missing.length) { $("exportErr").textContent = "Before you download: " + missing.join(", ") + "."; return; }
     await DMB.exportBundle({
       fileTag: app.presetId,
       reflection: app.reflection,
