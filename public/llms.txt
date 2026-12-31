@@ -1,0 +1,19 @@
+# llmdif.com
+
+> Compare two large language models side by side on the same prompt: answers, speed, tokens (including thinking tokens) and cost, and see how cost grows as a conversation continues.
+
+Built by [Ted Kwartler](https://tedkwartler.com/), a data scientist, executive and Harvard Extension School instructor. Free to use in a web browser.
+
+## How it works
+- Pick a business task and two models, each with its own system prompt.
+- Run the prompt and a follow-up, then compare answers, latency, input, output and thinking tokens, and cost.
+- Rate each answer for accuracy, usefulness and clarity, and project cost at business scale with and without KV caching.
+
+## FAQ
+- Why do conversations get more expensive with every turn? The model keeps no memory between requests, so each turn resends the whole conversation.
+- What is a context window? The most tokens a model can read in one request.
+- What is KV caching? Reusing work on a repeated prompt prefix, billed at a discount.
+
+## Links
+- [App](https://llmdif.com/): the tool, with an About section and FAQ
+- [Ted Kwartler](https://tedkwartler.com/): author, data scientist and executive
