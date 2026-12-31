@@ -2,7 +2,7 @@
 
 > Compare two large language models side by side on the same prompt: answers, speed, tokens (including thinking tokens) and cost, and see how cost grows as a conversation continues.
 
-Built by [Ted Kwartler](https://tedkwartler.com/), a data scientist, executive and Harvard Extension School instructor. Free to use in a web browser.
+Built by [Ted Kwartler](https://tedkwartler.com/), an AI executive and data scientist who teaches graduate analytics courses at Harvard Extension School and has written books on text mining and sports analytics. Free to use in a web browser.
 
 ## How it works
 - Pick a business task and two models, each with its own system prompt.
@@ -16,4 +16,4 @@ Built by [Ted Kwartler](https://tedkwartler.com/), a data scientist, executive a
 
 ## Links
 - [App](https://llmdif.com/): the tool, with an About section and FAQ
-- [Ted Kwartler](https://tedkwartler.com/): author, data scientist and executive
+- [Ted Kwartler](https://tedkwartler.com/): author, AI executive and data scientist
