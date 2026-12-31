@@ -63,3 +63,5 @@ label.check { display: flex; gap: 10px; align-items: center; font-weight: 400; c
 .tip { position: fixed; z-index: 90; pointer-events: none; background: var(--panel-2); color: var(--text); border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 10px; font-family: var(--font-mono); font-size: 12px; white-space: nowrap; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
 .stack .seg { cursor: default; }
 .stack .seg:hover { filter: brightness(1.25); }
+
+.precise { color: var(--lime); font-weight: 600; border-left: 3px solid var(--lime); padding: 4px 0 4px 10px; margin: 8px 0 14px; }
