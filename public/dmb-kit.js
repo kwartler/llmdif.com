@@ -103,6 +103,10 @@
   function renderAccess() {
     const mount = document.querySelector(state.opts.mount || "#dmb-access");
     if (!mount) return;
+    // Keep anything typed but not yet saved, so saving one field or switching mode
+    // does not wipe the other field.
+    const pending = {};
+    ["code", "key"].forEach(k => { const f = document.getElementById("dmb-" + k); if (f && f.value) pending[k] = f.value; });
     mount.innerHTML = "";
     const m = mode();
     const modeSel = el("select", { id: "dmb-mode", "aria-label": "Who pays for the AI calls" }, [
@@ -115,6 +119,7 @@
     mount.appendChild(el("div", { class: "dmb-access-row" }, [el("label", { for: "dmb-mode", text: "Connect with" }), modeSel]));
     mount.appendChild(secretRow("code"));
     if (m === "own") mount.appendChild(secretRow("key"));
+    Object.keys(pending).forEach(k => { const f = document.getElementById("dmb-" + k); if (f) f.value = pending[k]; });
     mount.appendChild(el("p", { class: "dmb-status", id: "dmb-status", "aria-live": "polite" }));
     refreshStatus();
   }
